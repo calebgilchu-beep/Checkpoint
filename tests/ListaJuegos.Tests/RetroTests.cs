@@ -29,7 +29,7 @@ public class RetroTests : IDisposable
 
     private string Write(string rel, string text)
     {
-        var p = Path.Combine(_tmp, rel);
+        var p = Path.Combine(_tmp, rel.Replace('\\', Path.DirectorySeparatorChar));   // las rutas de las pruebas usan \ (Windows)
         Directory.CreateDirectory(Path.GetDirectoryName(p)!);
         File.WriteAllText(p, text);
         return p;
@@ -314,7 +314,7 @@ public class RetroTests : IDisposable
 
     private string Disc(string rel, int offset, uint magic, int size = 0x80)
     {
-        var p = Path.Combine(_tmp, rel);
+        var p = Path.Combine(_tmp, rel.Replace('\\', Path.DirectorySeparatorChar));   // las rutas de las pruebas usan \ (Windows)
         Directory.CreateDirectory(Path.GetDirectoryName(p)!);
         var b = new byte[size];
         b[offset] = (byte)(magic >> 24); b[offset + 1] = (byte)(magic >> 16); b[offset + 2] = (byte)(magic >> 8); b[offset + 3] = (byte)magic;

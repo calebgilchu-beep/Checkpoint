@@ -13,6 +13,15 @@ const I18N = (() => {
   const D = {
     // ── Generales ──
     'Error': ['Error', 'Erro'],
+    'Ventana': ['Window', 'Janela'],
+    'Efectos visuales': ['Visual effects', 'Efeitos visuais'],
+    'Ligeros quita desenfoques, sombras grandes y animaciones de cambio de vista: va más fluido en equipos modestos y en Linux.': ['Light removes blurs, large shadows and view-change animations: smoother on modest computers and on Linux.', 'Leves remove desfoques, sombras grandes e animações de troca de vista: mais fluido em computadores modestos e no Linux.'],
+    'Automático': ['Automatic', 'Automático'],
+    'Completos': ['Full', 'Completos'],
+    'Ligeros': ['Light', 'Leves'],
+    'Minimizar': ['Minimize', 'Minimizar'],
+    'Maximizar': ['Maximize', 'Maximizar'],
+    'Restaurar': ['Restore', 'Restaurar'],
     'Completados': ['Completed', 'Concluídos'],
     'Inconclusos': ['Unfinished', 'Inacabados'],
     'Por jugar': ['Backlog', 'Para jogar'],
@@ -732,12 +741,25 @@ const I18N = (() => {
     pref = p || 'system';
     const code = pref === 'system' ? sysCode() : pref;
     idx = Math.max(0, LANGS.findIndex(x => x.code === code));
+    memo.clear();
     document.documentElement.lang = LANGS[idx].code;
   }
   const lookup = s => { const v = D[s]; return v ? v[idx - 1] ?? s : null; };
+  // Resultados ya calculados: cada repintado traduce los mismos textos (títulos, plataformas, cifras) y los que no
+  // están en el diccionario recorrían todas las expresiones de PATTERNS cada vez.
+  const memo = new Map();
   /** Traduce un texto en español al idioma activo; si no lo conoce, lo deja igual. */
   function t(s) {
     if (!idx || typeof s !== 'string' || !s) return s;
+    let r = memo.get(s);
+    if (r === undefined) {
+      r = translate(s);
+      if (memo.size > 20000) memo.clear();
+      memo.set(s, r);
+    }
+    return r;
+  }
+  function translate(s) {
     const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0];
     const core = s.trim();
     if (!core) return s;

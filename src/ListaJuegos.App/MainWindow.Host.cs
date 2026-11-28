@@ -31,7 +31,8 @@ public partial class MainWindow : IHostUi
         return dlg.ShowDialog(this) == true ? dlg.FileName : null;
     }
 
-    public string CoverUrl(string file) => $"https://{CoversHost}/{Uri.EscapeDataString(file)}";
+    // Miniatura reducida, del mismo origen que la interfaz (MainWindow.Thumbs); el original sigue en covers.lj y cache/covers.
+    public string CoverUrl(string file) => $"https://{AppHost}/thumb/{Uri.EscapeDataString(file)}";
 
     public void OpenUrl(string url) => OpenExternal(url);
 }

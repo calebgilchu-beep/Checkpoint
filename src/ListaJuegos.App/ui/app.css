@@ -131,9 +131,41 @@ p { margin: 0; }
 .topbar {
   height: var(--topbar-h); display: flex; align-items: center; gap: 10px;
   padding: 0 var(--s-3) 0 var(--s-4); border-bottom: 1px solid var(--line);
-  background: color-mix(in oklab, var(--surface) 90%, transparent); backdrop-filter: blur(12px) saturate(140%);
+  /* sin backdrop-filter: detrás de la barra no hay nada que se desplace y el desenfoque se recalculaba en cada fotograma */
+  background: var(--surface);
   box-shadow: inset 0 1px 0 var(--edge);
   position: relative; z-index: 30;
+  user-select: none;
+}
+.topbar input { user-select: text; }
+
+/* ── Botones de la ventana (sustituyen a la barra de título de Windows) ──
+   Glifos de Segoe Fluent Icons (Windows 11) o Segoe MDL2 Assets (Windows 10), como los del sistema: 46 px de ancho,
+   toda la altura de la barra, cerrar en rojo de Windows. Con la ventana inactiva se apagan como los nativos. */
+.wincaps { display: flex; flex: none; align-self: stretch; margin: 0 calc(-1 * var(--s-3)) 0 2px; position: relative; }
+.wincaps[hidden] { display: none; }
+.wincaps::before { content: ""; align-self: center; width: 1px; height: 20px; background: var(--line-strong); margin-right: 6px; }
+.wincap {
+  width: 46px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); cursor: default;
+  font: 400 10px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; display: grid; place-items: center;
+  transition: background-color 90ms linear, color 90ms linear;
+}
+.wincap:hover { background: color-mix(in oklab, var(--ink) 9%, transparent); }
+.wincap:active { background: color-mix(in oklab, var(--ink) 5%, transparent); color: var(--muted); }
+.wincap--close:hover { background: #c42b1c; color: #fff; }
+.wincap--close:active { background: #c94f4f; color: rgb(255 255 255 / .8); }
+.wincap:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+html.win-inactive .wincap:not(:hover), html.win-inactive .appname { color: var(--muted); }
+html.win-inactive .appname__mark { opacity: .6; }
+/* Franja para redimensionar desde el borde superior (los demás bordes son los del sistema). Oculta al maximizar. */
+.winresize { position: fixed; inset: 0 0 auto 0; height: 5px; z-index: 1000; display: grid; grid-template-columns: 10px 1fr 10px; }
+.winresize[hidden], html.win-max .winresize, html.win-full .winresize { display: none; }
+.winresize i:nth-child(1) { cursor: nw-resize; }
+.winresize i:nth-child(2) { cursor: n-resize; }
+.winresize i:nth-child(3) { cursor: ne-resize; }
+@media (forced-colors: active) {
+  .wincap { color: ButtonText; forced-color-adjust: none; }
+  .wincap:hover { background: Highlight; color: HighlightText; }
 }
 .appname { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 0 1 auto; overflow: hidden; margin-right: 4px; }
 .appname__mark {
@@ -316,7 +348,7 @@ p { margin: 0; }
 /* Puntuación en la esquina */
 .cover__score {
   position: absolute; top: 8px; right: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border-radius: 6px;
-  background: rgb(12 13 16 / .8); color: #fff; font: 600 11.5px/1 var(--font-mono); backdrop-filter: blur(6px);
+  background: rgb(12 13 16 / .86); color: #fff; font: 600 11.5px/1 var(--font-mono);   /* sin backdrop-filter: uno por tarjeta pesaba al desplazar */
   border: 1px solid rgb(255 255 255 / .1);
 }
 .cover__star { color: #ffb35c; font-size: 11px; }
@@ -711,7 +743,11 @@ html[data-vt-dir="back"]::view-transition-new(lj-list) { animation-name: lj-in-l
   .imp > :nth-child(4), .imp > :nth-child(5) { grid-column: 3; }
 }
 @media (max-width: 560px) {
-  .toolbar .opt, #statusRight, .tabsbar .label-wide { display: none; }
+  .toolbar .opt, #statusRight, .tabsbar .label-wide, #btnFull { display: none; }
+  /* con los botones de la ventana no cabe todo: Ayuda (F1) y Texto se quedan en el teclado y en la ayuda */
+  .has-wincaps #btnHelp, .has-wincaps #btnText { display: none; }
+  .wincap { width: 40px; }
+  .wincaps::before { margin-right: 2px; }
   .tgroup--split > .btn { border-radius: 8px; }
   #btnSectionMenu { width: 44px; padding: 0; }
   .appname { display: none; }
@@ -752,8 +788,8 @@ html[data-vt-dir="back"]::view-transition-new(lj-list) { animation-name: lj-in-l
 .grid > li, .rows > li { position: relative; }
 .more-btn {
   position: absolute; z-index: 3; top: 6px; right: 6px; width: 28px; height: 28px; display: grid; place-items: center;
-  border: 1px solid var(--line-strong); border-radius: 8px; background: color-mix(in oklab, var(--card) 82%, transparent);
-  backdrop-filter: blur(6px); color: var(--ink); cursor: pointer; opacity: 0; transition: opacity 120ms var(--ease);
+  border: 1px solid var(--line-strong); border-radius: 8px; background: color-mix(in oklab, var(--card) 92%, transparent);
+  color: var(--ink); cursor: pointer; opacity: 0; transition: opacity 120ms var(--ease);
 }
 .rows > li > .more-btn { top: 50%; right: 8px; transform: translateY(-50%); }
 li:hover > .more-btn, li:focus-within > .more-btn, .more-btn:focus-visible { opacity: 1; }
@@ -935,3 +971,34 @@ li:hover > .more-btn, li:focus-within > .more-btn, .more-btn:focus-visible { opa
 @media (max-width: 560px) { .welcome .start__actions { grid-template-columns: 1fr; } }
 @media (forced-colors: active) { .welcome__dots li { border: 1px solid CanvasText; } .welcome__dots li.is-current { background: Highlight; } }
 .welcome .dlg__head > div { flex: 1; min-width: 0; }
+
+/* Ventana en su ancho mínimo (480 px) con los botones de la ventana: Deshacer/Rehacer quedan en Ctrl+Z / Ctrl+Y y en la ayuda */
+@media (max-width: 540px) {
+  .has-wincaps .tgroup:has(#btnUndo) { display: none; }
+}
+
+/* ── Efectos ligeros (html[data-fx="lite"]) ──
+   Automático en Linux: WebKitGTK pinta desenfoques, máscaras, backdrop-filter y sombras grandes en la CPU, y cada
+   repintado al desplazar o al elegir un juego se nota. También se puede elegir en Ajustes › Apariencia.
+   Misma estructura y colores; solo cambian los efectos caros. */
+html[data-fx="lite"] {
+  --lift: 0 1px 0 rgb(0 0 0 / .35);
+  --shadow: 0 0 0 1px var(--line-strong);
+}
+html[data-fx="lite"] *, html[data-fx="lite"] *::before, html[data-fx="lite"] *::after,
+html[data-fx="lite"] dialog::backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html[data-fx="lite"] .detail__ctx { background: var(--surface); }
+html[data-fx="lite"] .detail__actions { background: var(--surface); }
+html[data-fx="lite"] .more-btn { background: var(--card); }
+/* Fondo del inspector: sin la portada desenfocada (40 px de blur a pantalla completa); queda el brillo del color */
+html[data-fx="lite"] .detail__ambient i { filter: none; transform: none; inset: 0; background-image: none !important; }
+html[data-fx="lite"] .detail__ambient--glow i { background-image: radial-gradient(60% 45% at 35% 18%, var(--pc, var(--muted)), transparent 70%) !important; }
+/* Cabecera apaisada: fondo liso en lugar de su copia desenfocada */
+html[data-fx="lite"] .cover--wide::before { filter: none; background: #0b0c10; inset: 0; }
+/* Carátula sin portada: sin la retícula de puntos enmascarada */
+html[data-fx="lite"] .cover--type::before, html[data-fx="lite"] .cover--type::after { -webkit-mask-image: none; mask-image: none; }
+html[data-fx="lite"] .cover--type::before { display: none; }
+/* Sin zoom de la imagen ni transiciones de sombra al pasar el ratón */
+html[data-fx="lite"] .m-zoom img, html[data-fx="lite"] .m-zoom:hover img { transform: none !important; transition: none !important; }
+html[data-fx="lite"] .card, html[data-fx="lite"] .row, html[data-fx="lite"] .btn { transition-property: background-color, border-color, color, opacity !important; }
+html[data-fx="lite"] .card[aria-current="true"] { box-shadow: 0 0 0 1px var(--accent); transform: none; }

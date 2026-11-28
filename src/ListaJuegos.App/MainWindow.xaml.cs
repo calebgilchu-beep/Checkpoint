@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private string _docTitle = "Checkpoint";
 
     private static readonly HttpClient Http = CreateHttp();
+    private readonly Task<CoreWebView2Environment> _envTask;
 
     public MainWindow(string? startupFile)
     {
@@ -36,8 +37,10 @@ public partial class MainWindow : Window
             .Where(n => n.StartsWith("ui/", StringComparison.Ordinal) || n.StartsWith("ui\\", StringComparison.Ordinal))
             .ToDictionary(n => n.Replace('\\', '/')[3..], n => n, StringComparer.OrdinalIgnoreCase);
 
+        // WebView2 arranca su proceso mientras WPF crea la ventana (antes esperaba al evento Loaded)
+        _envTask = CoreWebView2Environment.CreateAsync(null, Path.Combine(AppSettings.DataFolder, "WebView2"));
         RestoreWindowBounds();
-        SourceInitialized += (_, _) => ApplyTitleBarTheme();
+        SourceInitialized += (_, _) => { InitChrome(); ApplyTitleBarTheme(); };
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(ApplyTitleBarTheme);
         Loaded += async (_, _) => await InitWebAsync();
         Closing += OnClosing;
@@ -60,7 +63,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(AppSettings.DataFolder, "WebView2"));
+            var env = await _envTask;
             await Web.EnsureCoreWebView2Async(env);
         }
         catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException)
@@ -103,6 +106,7 @@ public partial class MainWindow : Window
                 if (!keep.Contains(item.Name)) e.MenuItems.Remove(item);
             if (e.MenuItems.Count == 0) e.Handled = true;
         };
+        core.NavigationCompleted += (_, _) => PostWindowState();
         Web.ZoomFactor = _settings.Zoom is > 0.5 and < 2.1 ? _settings.Zoom : 1.0;
         core.Navigate($"https://{AppHost}/index.html");
     }
@@ -119,6 +123,7 @@ public partial class MainWindow : Window
         var uri = new Uri(e.Request.Uri);
         var path = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/'));
         if (path.Length == 0) path = "index.html";
+        if (ServeThumb(path, e)) return;
         // Portadas ya descargadas, servidas desde el mismo origen que la interfaz para poder dibujarlas en un <canvas>
         // («Resumen del año») sin que el navegador lo marque como contaminado. Solo archivos de la carpeta de portadas.
         if (path.StartsWith("cache/covers/", StringComparison.OrdinalIgnoreCase))
@@ -155,6 +160,8 @@ public partial class MainWindow : Window
         using var _ = doc;
         var root = doc.RootElement;
         var cmd = root.TryGetProperty("cmd", out var c) ? c.GetString() ?? "" : "";
+
+        if (HandleWindowCommand(cmd, root)) return;
 
         if (cmd == "drop")
         {
@@ -222,6 +229,7 @@ public partial class MainWindow : Window
     public bool SetFullScreen(bool on)
     {
         if (on == _full) return _full;
+        _full = on;   // antes de cambiar el estilo: el cálculo del marco (MainWindow.Chrome) lo consulta
         if (on)
         {
             _prevState = WindowState;
@@ -238,8 +246,8 @@ public partial class MainWindow : Window
             ResizeMode = _prevResize;
             WindowState = _prevState;
         }
-        _full = on;
         PostEvent("fullScreen", new { on });
+        PostWindowState();
         return _full;
     }
 
@@ -276,14 +284,14 @@ public partial class MainWindow : Window
                 Left = b[0]; Top = b[1]; Width = b[2]; Height = b[3];
             }
         }
-        if (_settings.Maximized) WindowState = WindowState.Maximized;
+        if (_settings.Maximized) { WindowState = WindowState.Maximized; _wasMaximized = true; }
     }
 
     private void SaveWindowBounds()
     {
         var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         _settings.Bounds = new[] { r.Left, r.Top, r.Width, r.Height };
-        _settings.Maximized = WindowState == WindowState.Maximized;
+        _settings.Maximized = WindowState == WindowState.Maximized || (WindowState == WindowState.Minimized && _wasMaximized);
         _settings.Save();
     }
 
@@ -302,11 +310,12 @@ public partial class MainWindow : Window
         };
         int on = dark ? 1 : 0;
         DwmSetWindowAttribute(hwnd, 20, ref on, sizeof(int));        // DWMWA_USE_IMMERSIVE_DARK_MODE
-        int caption = dark ? 0x000B060D : 0x00F6F4F7;               // COLORREF 0x00BBGGRR
+        int caption = dark ? 0x00100D0C : 0x00F0EBE9;               // COLORREF 0x00BBGGRR
         int text = dark ? 0x00FFFFFF : 0x000B060D;
         DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int));   // DWMWA_CAPTION_COLOR
         DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));      // DWMWA_TEXT_COLOR
-        var bg = dark ? System.Windows.Media.Color.FromRgb(0x0D, 0x06, 0x0B) : System.Windows.Media.Color.FromRgb(0xF7, 0xF4, 0xF6);
+        // El color de --bg de la interfaz (app.css): es lo que se ve un instante al redimensionar o al restaurar
+        var bg = dark ? System.Windows.Media.Color.FromRgb(0x0C, 0x0D, 0x10) : System.Windows.Media.Color.FromRgb(0xE9, 0xEB, 0xF0);
         Background = new System.Windows.Media.SolidColorBrush(bg);
         if (Web.CoreWebView2 == null) Web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(bg.R, bg.G, bg.B);
     }

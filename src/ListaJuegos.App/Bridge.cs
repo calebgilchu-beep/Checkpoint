@@ -362,6 +362,7 @@ public sealed class Bridge
                 case "theme": _s.Theme = p.Value.GetString() ?? "system"; break;
                 case "language": _s.Language = p.Value.GetString() ?? "system"; Lang.Set(_s.Language); break;
                 case "view": _s.View = p.Value.GetString() ?? "grid"; break;
+                case "effects": _s.Effects = p.Value.GetString() is "full" or "lite" ? p.Value.GetString()! : "auto"; break;
                 case "covers": _s.Covers = p.Value.GetBoolean(); break;
                 case "coversAsked": _s.CoversAsked = p.Value.GetBoolean(); break;
                 case "updateDate": _s.UpdateDate = p.Value.GetBoolean(); break;

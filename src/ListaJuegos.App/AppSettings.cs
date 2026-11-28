@@ -13,6 +13,8 @@ public sealed class AppSettings
     public string Theme { get; set; } = "system";
     public string Language { get; set; } = "system";
     public string View { get; set; } = "grid";
+    /// <summary>Efectos visuales: auto (ligeros en Linux), full o lite.</summary>
+    public string Effects { get; set; } = "auto";
     public bool Covers { get; set; }
     public bool CoversAsked { get; set; }
     public bool UpdateDate { get; set; } = true;
@@ -139,7 +141,7 @@ public sealed class AppSettings
     /// <summary>Lo que ve la interfaz (sin claves).</summary>
     public object Public() => new
     {
-        theme = Theme, language = Language, view = View, covers = Covers, coversAsked = CoversAsked, updateDate = UpdateDate, writeStoreIds = WriteStoreIds,
+        theme = Theme, language = Language, view = View, effects = Effects, covers = Covers, coversAsked = CoversAsked, updateDate = UpdateDate, writeStoreIds = WriteStoreIds,
         backup = Backup, steamId = SteamId, hasSteamKey = SteamKeyProtected != null, hasXblKey = XblKeyProtected != null, hasSgdbKey = SgdbKeyProtected != null,
         raUser = RaUser, hasRaKey = RaKeyProtected != null, igdbClientId = IgdbClientId, hasIgdbKey = IgdbSecretProtected != null && IgdbClientId.Length > 0, onboarded = Onboarded, resume = Resume, markdown = Markdown
     };

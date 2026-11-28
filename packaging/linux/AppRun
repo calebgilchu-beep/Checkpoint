@@ -2,6 +2,12 @@
 # Punto de entrada del AppImage. WebKitGTK y GTK 3 son del sistema (no van dentro).
 HERE="$(dirname "$(readlink -f "$0")")"
 export APPDIR="${APPDIR:-$HERE}"
-# WebKitGTK con algunos controladores (NVIDIA, máquinas virtuales) pinta en blanco con DMA-BUF; el usuario puede cambiarlo.
-export WEBKIT_DISABLE_DMABUF_RENDERER="${WEBKIT_DISABLE_DMABUF_RENDERER:-1}"
+# WebKitGTK pinta con la GPU mediante DMA-BUF. Desactivarlo lo pasa a un modo mucho más lento, así que solo se hace donde
+# hace falta: el controlador privativo de NVIDIA y las máquinas virtuales, donde a veces la ventana sale en blanco.
+# El usuario puede forzarlo en cualquier sentido con WEBKIT_DISABLE_DMABUF_RENDERER=0 o =1.
+if [ -z "${WEBKIT_DISABLE_DMABUF_RENDERER+x}" ]; then
+  if [ -e /proc/driver/nvidia/version ] || { command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --vm -q; }; then
+    export WEBKIT_DISABLE_DMABUF_RENDERER=1
+  fi
+fi
 exec "$HERE/usr/bin/Checkpoint" "$@"

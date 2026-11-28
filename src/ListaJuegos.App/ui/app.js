@@ -34,6 +34,8 @@ const Host = (() => {
     },
     on(ev, f) { (listeners[ev] ||= []).push(f); },
     emit(ev, data) { (listeners[ev] || []).forEach(f => f(data)); },
+    // Orden sin respuesta (ventana: mover, minimizar…). Solo la entiende la app de Windows.
+    send(cmd, args = {}) { if (wv && !px) wv.postMessage(JSON.stringify({ cmd, args })); },
     dropFiles(files) { if (wv && wv.postMessageWithAdditionalObjects) wv.postMessageWithAdditionalObjects(JSON.stringify({ cmd: 'drop' }), files); }
   };
 })();
@@ -269,7 +271,7 @@ const mainFamily = e => platformFamily(splitPlatforms(e.platforms)[0] || '');
 let vtSeq = 0;
 function transition(kind, fn) {
   const root = document.documentElement;
-  if (!document.startViewTransition || root.dataset.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches) { fn(); return; }
+  if (!document.startViewTransition || root.dataset.motion === 'off' || root.dataset.fx === 'lite' || matchMedia('(prefers-reduced-motion: reduce)').matches) { fn(); return; }
   const n = ++vtSeq;
   root.dataset.vt = kind;
   document.startViewTransition(fn).finished.finally(() => { if (n === vtSeq) { delete root.dataset.vt; delete root.dataset.vtDir; } });
@@ -586,6 +588,25 @@ function entryLabel(e, b, sec) {
   if (e.note) parts.push(`${tr('Nota')}: ${e.note}`);
   return parts.join(', ');
 }
+// Imágenes de portada ya cargadas: al repintar la lista (cada edición, pestaña o búsqueda) se mueven los mismos <img>
+// a las tarjetas nuevas en lugar de crear otros, así no se vuelven a pedir al disco ni a decodificar.
+const imgPool = new Map();
+let imgUsed = null;
+function coverImg(cls, url, box) {
+  if (!imgUsed) { imgUsed = new Set(); queueMicrotask(() => { imgUsed = null; }); }
+  const key = cls + '|' + url;
+  let img = imgPool.get(key);
+  if (!img || imgUsed.has(img) || (img.complete && !img.naturalWidth)) {
+    img = h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' });
+    imgPool.set(key, img);
+  }
+  imgUsed.add(img);
+  const wide = () => { box.classList.add('cover--wide'); box.style.setProperty('--img', `url(${JSON.stringify(url)})`); };
+  img.onerror = () => { img.remove(); imgPool.delete(key); };
+  img.onload = () => { img.dataset.wide = img.naturalWidth > img.naturalHeight ? '1' : ''; if (img.dataset.wide) wide(); };
+  if (img.complete && img.naturalWidth && img.dataset.wide) wide();
+  return img;
+}
 // Portada 2:3. cls 'cover' = tarjeta de la cuadrícula; 'detail__thumb' = miniatura de la cabecera del inspector.
 function coverEl(e, cls = 'cover') {
   const url = S.settings.covers ? S.covers.get(coverKey(e)) : null;
@@ -595,8 +616,7 @@ function coverEl(e, cls = 'cover') {
   if (url) {
     const box = h('div', { class: `${cls} m-zoom` });
     // Si Steam solo tiene la cabecera apaisada, se ve entera sobre una copia desenfocada en vez de recortarla
-    box.append(h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async', onerror: ev => ev.target.remove(),
-      onload: ev => { const i = ev.target; if (i.naturalWidth > i.naturalHeight) { box.classList.add('cover--wide'); box.style.setProperty('--img', `url(${JSON.stringify(url)})`); } } }), score);
+    box.append(coverImg(cls, url, box), score);
     return box;
   }
   const fam = mainFamily(e);
@@ -1449,8 +1469,10 @@ function accountFields(st, reopen) {
           // Se comprueba la clave al momento y, si vale, se vuelven a buscar las portadas en SteamGridDB
           const c = await Host.call('sgdb.check');
           if (c && !c.ok) { toast(c.error || 'SteamGridDB ha rechazado la clave.'); reopen(); return; }
-          if (S.settings.covers) queueCovers(true, true);
-          toast(S.settings.covers ? 'Clave de SteamGridDB guardada: buscando portadas…' : 'Clave de SteamGridDB guardada. Activa «Mostrar portadas» para usarla.');
+          // Poner una clave de portadas ya es pedir portadas: se activan si estaban apagadas
+          if (!S.settings.covers) S.settings = (await Host.call('settings.set', { covers: true, coversAsked: true })) || { ...S.settings, covers: true, coversAsked: true };
+          queueCovers(true, true);
+          toast('Clave de SteamGridDB guardada: buscando portadas…');
         } else toast('Cuentas guardadas');
         reopen();
       } }, icon('save'), 'Guardar cuentas'),
@@ -1482,6 +1504,9 @@ function openSettings() {
       h('select', { id: 'sLang', class: 'select', onchange: async ev => { await setS({ language: ev.target.value }); setLanguage(ev.target.value); openSettings(); $('#sLang')?.focus(); } },
         h('option', { value: 'system', selected: (st.language || 'system') === 'system' }, `${tr('Sistema')} (${I18N.systemName})`),
         ...I18N.LANGS.map(l => h('option', { value: l.code, selected: st.language === l.code, lang: l.code, 'data-notr': '' }, document.createTextNode(l.name))))),
+    h('div', { class: 'setting' }, h('div', null, h('label', { for: 'sFx', style: 'font-weight:500' }, 'Efectos visuales'), h('small', null, 'Ligeros quita desenfoques, sombras grandes y animaciones de cambio de vista: va más fluido en equipos modestos y en Linux.')),
+      h('select', { id: 'sFx', class: 'select', onchange: ev => setS({ effects: ev.target.value }) },
+        ...[['auto', 'Automático'], ['full', 'Completos'], ['lite', 'Ligeros']].map(([v, t]) => h('option', { value: v, selected: (st.effects || 'auto') === v }, t)))),
     setting('sCovers', 'Mostrar portadas', st.hasSgdbKey
       ? 'Busca cada título en SteamGridDB (con tu clave) y, si no la encuentra, en la tienda de Steam. Las imágenes se guardan en este PC.'
       : 'Busca cada título en la tienda de Steam (sin cuenta) y guarda las imágenes en este PC. Con una clave de SteamGridDB (abajo, en Cuentas) también salen las de Nintendo y PlayStation.', st.covers,
@@ -1808,6 +1833,7 @@ function localCover(id) {
   const u = x && S.covers.get(coverKey(x.e));
   if (!u) return null;
   if (u.startsWith(`https://covers.lj/`)) return 'cache/covers/' + u.slice('https://covers.lj/'.length);
+  if (u.startsWith(location.origin + '/thumb/')) return 'cache/covers/' + u.slice(location.origin.length + '/thumb/'.length);   // a tamaño completo
   if (u.startsWith(location.origin + '/cache/covers/')) return u.slice(location.origin.length + 1);   // Linux: ya es del mismo origen
   return /^mock\//.test(u) ? u : null;   // nunca una dirección de Internet
 }
@@ -2282,7 +2308,7 @@ function importStep2() {
     const visible = IMP.candidates.filter(c => !(IMP.hideDup && c.duplicateOf));
     list.replaceChildren(...visible.map(c => h('li', { class: `imp ${c.duplicateOf ? 'is-dup' : ''}` },
       h('input', { type: 'checkbox', class: 'm-check', checked: c.selected, 'aria-label': `Añadir ${c.title}`, onchange: ev => { c.selected = ev.target.checked; upd(); } }),
-      h('span', { class: 'thumb', 'aria-hidden': 'true' }, c.thumb && (S.settings.covers || c.thumb.startsWith('https://covers.lj')) ? h('img', { src: c.thumb, alt: '', loading: 'lazy' }) : null),
+      h('span', { class: 'thumb', 'aria-hidden': 'true' }, c.thumb && (S.settings.covers || c.thumb.startsWith('https://covers.lj') || c.thumb.startsWith(location.origin + '/thumb/')) ? h('img', { src: c.thumb, alt: '', loading: 'lazy' }) : null),
       h('div', { style: 'min-width:0' },
         h('div', { class: 'imp__title', text: c.title }),
         h('div', { class: 'imp__meta' },
@@ -2553,6 +2579,15 @@ function setLanguage(code) {
 function applyTheme() {
   const t = S.settings.theme;
   if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.fx = effectsMode();
+}
+// Efectos visuales: «auto» = ligeros en Linux (WebKitGTK pinta desenfoques y sombras en la CPU) y completos en Windows
+function effectsMode() {
+  const v = S.settings.effects;
+  if (v === 'full' || v === 'lite') return v;
+  const qs = new URLSearchParams(location.search).get('fx');
+  if (qs === 'full' || qs === 'lite') return qs;
+  return Host.native && !(window.chrome && window.chrome.webview) ? 'lite' : 'full';
 }
 
 // ───────────────────────────── Teclado global ─────────────────────────────
@@ -2601,6 +2636,61 @@ function setFullScreen(on) {
   announce(on ? 'Pantalla completa. F11 o Esc para salir.' : 'Pantalla completa desactivada');
 }
 Host.on('fullScreen', d => setFullScreen(!!d.on));
+
+// ───────────────────────────── Marco de la ventana (Windows) ─────────────────────────────
+// La barra superior hace de barra de título: arrastrar mueve la ventana (con Aero Snap), doble clic maximiza,
+// clic derecho o Alt+Espacio abren el menú del sistema. Los botones y campos de la barra siguen funcionando igual.
+const WinFrame = (() => {
+  const native = !!(window.chrome && window.chrome.webview);
+  const on = native || new URLSearchParams(location.search).has('caption');   // ?caption=1: verlos en la maqueta
+  if (!on) return { on };
+  const root = document.documentElement;
+  const caps = $('#winCaps'), maxBtn = $('#winMax');
+  caps.hidden = false;
+  $('#winResize').hidden = !native;
+  root.classList.add('has-wincaps');
+  $('#winMin').onclick = () => Host.send('win.min');
+  maxBtn.onclick = () => Host.send('win.max');
+  $('#winClose').onclick = () => Host.send('win.close');
+  // Zonas de arrastre: la barra y todo lo que no sea un control
+  const INTERACTIVE = 'button, input, select, textarea, a, label, [role="menu"], [role="menuitem"], .menu, .search, .wincaps';
+  const isDragZone = t => t.closest('.topbar') && !t.closest(INTERACTIVE);
+  let start = null;
+  const topbar = $('.topbar');
+  topbar.addEventListener('mousedown', ev => {
+    if (ev.button !== 0 || !isDragZone(ev.target)) return;
+    ev.preventDefault();                       // sin seleccionar texto ni mover el foco
+    start = ev.detail > 1 ? null : { x: ev.screenX, y: ev.screenY };
+  });
+  // Se empieza a mover tras unos píxeles: así el doble clic sigue llegando a la página
+  addEventListener('mousemove', ev => {
+    if (!start) return;
+    if (!(ev.buttons & 1)) { start = null; return; }
+    if (Math.abs(ev.screenX - start.x) + Math.abs(ev.screenY - start.y) < 4) return;
+    start = null;
+    Host.send('win.drag');
+  });
+  addEventListener('mouseup', () => { start = null; });
+  topbar.addEventListener('dblclick', ev => { if (ev.button === 0 && isDragZone(ev.target)) Host.send('win.max'); });
+  topbar.addEventListener('contextmenu', ev => { if (isDragZone(ev.target)) { ev.preventDefault(); Host.send('win.menu'); } });
+  addEventListener('keydown', ev => { if (ev.altKey && !ev.ctrlKey && ev.code === 'Space') { ev.preventDefault(); Host.send('win.menu'); } }, true);
+  $('#winResize').addEventListener('mousedown', ev => {
+    if (ev.button !== 0 || !ev.target.dataset.edge) return;
+    ev.preventDefault();
+    Host.send('win.resize', { edge: ev.target.dataset.edge });
+  });
+  Host.on('window', d => {
+    root.classList.toggle('win-max', !!d.max);
+    root.classList.toggle('win-full', !!d.full);
+    root.classList.toggle('win-inactive', !d.active);
+    const restore = d.max || d.full;
+    maxBtn.firstElementChild.textContent = restore ? '' : '';   // Segoe Fluent Icons: restaurar / maximizar
+    const label = tr(d.full ? 'Salir de la pantalla completa' : restore ? 'Restaurar' : 'Maximizar');
+    maxBtn.title = label; maxBtn.setAttribute('aria-label', label);
+  });
+  Host.send('win.state');
+  return { on };
+})();
 function saveAsMenu() { $('#btnSaveAs').click(); }
 
 // Pestañas: flechas izquierda/derecha

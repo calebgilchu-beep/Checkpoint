@@ -38,6 +38,8 @@ public sealed class LinuxWindow : IHostUi
         Directory.CreateDirectory(Bridge.CoversFolder);
 
         _w = new PhotinoWindow()
+            // Photino escribe en la consola cada mensaje completo (la lista entera en cada respuesta): solo al depurar
+            .SetLogVerbosity(Environment.GetEnvironmentVariable("LJ_DEVTOOLS") == "1" ? 2 : 0)
             .SetTitle("Checkpoint")
             .SetUseOsDefaultSize(false)
             .SetSize(1360, 860)
@@ -85,6 +87,19 @@ public sealed class LinuxWindow : IHostUi
         contentType = "text/plain";
         var path = Uri.TryCreate(url, UriKind.Absolute, out var u) ? Uri.UnescapeDataString(u.AbsolutePath.TrimStart('/')) : "";
         if (path.Length == 0) path = "index.html";
+        if (path.StartsWith("thumb/", StringComparison.OrdinalIgnoreCase))
+        {
+            // Miniatura si ya está hecha; si no, la portada original (nunca se crea en este hilo: bloquearía la ventana)
+            var name = path["thumb/".Length..];
+            var src = Path.Combine(Bridge.CoversFolder, name);
+            if (name.Length > 0 && Path.GetFileName(name) == name && File.Exists(src))
+            {
+                var file = Thumbs.Existing(src) ?? src;
+                contentType = Mime.GetValueOrDefault(Path.GetExtension(file), "application/octet-stream");
+                return new MemoryStream(File.ReadAllBytes(file));
+            }
+            return new MemoryStream();
+        }
         if (path.StartsWith("cache/covers/", StringComparison.OrdinalIgnoreCase))
         {
             // Portadas ya descargadas, desde el mismo origen que la interfaz (para el <canvas> del «Resumen del año»).
@@ -192,7 +207,12 @@ public sealed class LinuxWindow : IHostUi
         _w.Invoke(() => _w.Close());
     }
 
-    public string CoverUrl(string file) => Origin + "cache/covers/" + Uri.EscapeDataString(file);
+    // Miniatura reducida (Thumbs): se crea aquí, que se llama fuera del hilo de la ventana al resolver cada portada.
+    public string CoverUrl(string file)
+    {
+        Thumbs.Ensure(Path.Combine(Bridge.CoversFolder, file));
+        return Origin + "thumb/" + Uri.EscapeDataString(file);
+    }
 
     public void OpenUrl(string url)
     {

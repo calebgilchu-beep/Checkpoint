@@ -67,7 +67,14 @@
     <button class="btn btn--ghost btn--icon" id="btnSettings" title="Ajustes" aria-label="Ajustes"><svg class="i"><use href="icons/sprite.svg#settings"/></svg></button>
     <button class="btn btn--ghost btn--icon" id="btnFull" aria-pressed="false" title="Pantalla completa (F11)" aria-label="Pantalla completa" aria-keyshortcuts="F11"><svg class="i"><use href="icons/sprite.svg#maximize"/></svg></button>
     <button class="btn btn--ghost btn--icon" id="btnHelp" title="Ayuda y atajos (F1)" aria-label="Ayuda y atajos de teclado" aria-keyshortcuts="F1"><svg class="i"><use href="icons/sprite.svg#circle-question-mark"/></svg></button>
+    <!-- Botones de la ventana (Windows): sustituyen a la barra de título del sistema; la barra superior entera sirve para moverla -->
+    <div class="wincaps" id="winCaps" role="group" aria-label="Ventana" hidden>
+      <button class="wincap" id="winMin" tabindex="-1" title="Minimizar" aria-label="Minimizar"><span aria-hidden="true">&#xE921;</span></button>
+      <button class="wincap" id="winMax" tabindex="-1" title="Maximizar" aria-label="Maximizar"><span aria-hidden="true">&#xE922;</span></button>
+      <button class="wincap wincap--close" id="winClose" tabindex="-1" title="Cerrar" aria-label="Cerrar"><span aria-hidden="true">&#xE8BB;</span></button>
+    </div>
   </header>
+  <div class="winresize" id="winResize" aria-hidden="true" hidden><i data-edge="topleft"></i><i data-edge="top"></i><i data-edge="topright"></i></div>
 
   <!-- Aviso no bloqueante: el archivo ha cambiado en el disco y hay cambios sin guardar (no roba el foco) -->
   <div id="extBar" class="extbar" role="region" aria-label="Cambios en el disco" hidden>

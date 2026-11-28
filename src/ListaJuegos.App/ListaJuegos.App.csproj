@@ -16,6 +16,9 @@
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>
     <!-- Program.Main decide entre las órdenes de consola (add, complete, stats, help) y la ventana antes de iniciar WPF -->
     <StartupObject>ListaJuegos.App.Program</StartupObject>
+    <!-- Consumo: la app maneja montones pequeños; sin el hilo de GC en segundo plano usa menos memoria y CPU en reposo -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
   </PropertyGroup>
 
   <!-- Publicación: un único .exe que no necesita instalar .NET -->
@@ -25,6 +28,8 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- Código ya compilado a nativo: arranque más rápido (menos JIT al abrir la ventana) -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <DebugType>none</DebugType>
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
     <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
