@@ -5,6 +5,9 @@ namespace ListaJuegos.App;
 
 public partial class App : Application
 {
+    /// <summary>Canal de la instancia única (Program); la ventana recibe por él los archivos que abren otras instancias.</summary>
+    public SingleInstance? Single { get; init; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -17,6 +20,7 @@ public partial class App : Application
         };
         var w = new MainWindow(file is null ? null : Path.GetFullPath(file));
         MainWindow = w;
+        Single?.Listen(w.OpenFromOtherInstance);
         w.Show();
     }
 }

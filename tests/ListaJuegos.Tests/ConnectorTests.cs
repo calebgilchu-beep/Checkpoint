@@ -246,6 +246,62 @@ public class ConnectorTests
     }
 
     [Fact]
+    public async Task SteamGridDb_buscador_devuelve_todos_los_juegos_con_año_y_miniatura()
+    {
+        string? query = null;
+        var h = new FakeHandler(r =>
+        {
+            var u = r.RequestUri!.AbsoluteUri;
+            if (u.Contains("/search/autocomplete/"))
+            {
+                query = Uri.UnescapeDataString(r.RequestUri.AbsolutePath.Split('/').Last());
+                return J("""{"success":true,"data":[{"id":1,"name":"Mario Kart 7","release_date":1322697600},{"id":5248,"name":"Mario Kart 8 Deluxe","verified":true,"release_date":null},{"name":"sin id"}]}""");
+            }
+            if (u.Contains("/grids/game/5248")) return J("""{"success":true,"data":[{"id":12,"score":7,"width":600,"height":900,"mime":"image/webp","url":"https://cdn2.steamgriddb.com/grid/b.webp","thumb":"https://cdn2.steamgriddb.com/thumb/b.jpg"}]}""");
+            return J("{}", HttpStatusCode.NotFound);
+        });
+        var c = new SteamGridDbClient(new HttpClient(h), "CLAVE");
+        var hits = await c.SearchAsync("  Mario Kart: Ñ ");
+        Assert.Equal("Mario Kart: Ñ", query);               // tal cual lo escribe la persona, sin limpiar etiquetas
+        Assert.Equal(2, hits.Count);                       // la entrada sin id se descarta
+        Assert.Equal((1, "Mario Kart 7", 2011, false), (hits[0].Id, hits[0].Name, hits[0].Year, hits[0].Verified));
+        Assert.Equal((5248L, (int?)null, true), (hits[1].Id, hits[1].Year, hits[1].Verified));
+        Assert.Equal("https://cdn2.steamgriddb.com/thumb/b.jpg", (await c.GridForGameAsync(5248))?.Thumb);
+        Assert.Empty(await c.SearchAsync("a"));            // demasiado corto: no se pregunta
+    }
+
+    [Fact]
+    public async Task Volver_a_buscar_portadas_olvida_el_indice_pero_no_las_imagenes()
+    {
+        var dir = Directory.CreateTempSubdirectory("lj_reset").FullName;
+        try
+        {
+            var found = false;
+            var calls = 0;
+            var h = new FakeHandler(r =>
+            {
+                var u = r.RequestUri!.ToString();
+                if (u.Contains("storesearch")) { calls++; return J(found ? """{"total":1,"items":[{"id":620,"name":"Portal 2"}]}""" : """{"total":0,"items":[]}"""); }
+                if (u.Contains("steamstatic") || u.Contains("akamai") || u.Contains("cloudflare")) return Img();
+                return J("{}", HttpStatusCode.NotFound);
+            });
+            var svc = new CoverService(new HttpClient(h), dir);
+            Assert.Null(await svc.ResolveAsync("Portal 2", null, null, null));
+            found = true;
+            Assert.Null(await svc.ResolveAsync("Portal 2", null, null, null));   // «no encontrado» en caché 30 días
+            Assert.Equal(1, calls);
+            await svc.ResetAsync();
+            Assert.NotNull(await svc.ResolveAsync("Portal 2", null, null, null));
+            Assert.Equal(2, calls);
+            // Al reabrir, el índice guardado también está limpio de lo anterior y la imagen sigue en disco
+            var again = new CoverService(new HttpClient(h), dir);
+            Assert.NotNull(await again.ResolveAsync("Portal 2", null, null, null));
+            Assert.Equal(2, calls);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task SteamGridDb_clave_rechazada()
     {
         var c = new SteamGridDbClient(new HttpClient(new FakeHandler(_ => J("""{"success":false}""", HttpStatusCode.Unauthorized))), "MALA");

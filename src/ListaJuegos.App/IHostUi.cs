@@ -18,4 +18,6 @@ public interface IHostUi
     /// <summary>URL con la que la interfaz carga una portada de la carpeta de portadas.</summary>
     string CoverUrl(string file);
     void OpenUrl(string url);
+    /// <summary>La lista de recientes ha cambiado (Windows la pone en la Jump List). Por defecto, nada.</summary>
+    void RecentChanged(IReadOnlyList<string> paths) { }
 }

@@ -1002,3 +1002,23 @@ html[data-fx="lite"] .cover--type::before { display: none; }
 html[data-fx="lite"] .m-zoom img, html[data-fx="lite"] .m-zoom:hover img { transform: none !important; transition: none !important; }
 html[data-fx="lite"] .card, html[data-fx="lite"] .row, html[data-fx="lite"] .btn { transition-property: background-color, border-color, color, opacity !important; }
 html[data-fx="lite"] .card[aria-current="true"] { box-shadow: 0 0 0 1px var(--accent); transform: none; }
+
+/* ── Buscador de SteamGridDB (ficha › Portada) ── */
+.sgdb-search { gap: var(--s-2); }
+.sgdb-search .input { flex: 1; min-height: 44px; }
+.sgdb-search .btn { min-height: 44px; }
+.sgdb-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 12px; }
+.sgdb-list[aria-busy="true"] { opacity: .55; }
+.sgdb-list > .msg { grid-column: 1 / -1; }
+.sgdb-pick {
+  width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 6px; text-align: left; cursor: pointer;
+  border-radius: var(--r-md); border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit;
+}
+.sgdb-pick:hover { background: var(--raised); }
+.sgdb-pick:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.sgdb-pick[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sgdb-pick img, .sgdb-pick__none { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: calc(var(--r-md) - 3px); background: var(--raised); }
+.sgdb-pick__none { display: grid; place-items: center; color: var(--muted); }
+.sgdb-pick__name { font-weight: 600; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sgdb-pick__meta { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); min-height: 1em; }
+@media (forced-colors: active) { .sgdb-pick { border: 1px solid CanvasText; } .sgdb-pick[aria-pressed="true"] { outline: 3px solid Highlight; } }

@@ -42,7 +42,7 @@ public partial class MainWindow : Window
         RestoreWindowBounds();
         SourceInitialized += (_, _) => { InitChrome(); ApplyTitleBarTheme(); };
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(ApplyTitleBarTheme);
-        Loaded += async (_, _) => await InitWebAsync();
+        Loaded += async (_, _) => { RecentChanged(_settings.Recent); await InitWebAsync(); };
         Closing += OnClosing;
     }
 
@@ -162,6 +162,7 @@ public partial class MainWindow : Window
         var cmd = root.TryGetProperty("cmd", out var c) ? c.GetString() ?? "" : "";
 
         if (HandleWindowCommand(cmd, root)) return;
+        if (cmd == "init") _uiReady = true;
 
         if (cmd == "drop")
         {

@@ -97,7 +97,7 @@ public sealed class Bridge
                 using (_watch != null && string.Equals(_watch.FilePath, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) ? _watch.OwnWrite() : null)
                     res = DocumentService.Save(doc, path, backup);
                 Watch(path);
-                _s.AddRecent(path); _s.Save();
+                _s.AddRecent(path); _s.Save(); _win.RecentChanged(_s.Recent);
                 return new
                 {
                     doc, path, kind = DocumentService.KindFromPath(path) == FileKind.Md ? "md" : "txt",
@@ -151,6 +151,32 @@ public sealed class Bridge
                 catch (ConnectorException e) { return new { ok = false, error = (string?)e.Message }; }
                 catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return new { ok = false, error = (string?)"No se pudo conectar con SteamGridDB." }; }
             }
+
+            case "sgdb.search":
+            {
+                // Buscador de la ficha: juegos de SteamGridDB con su mejor carátula, para elegir el {sgdb:id} sin copiar enlaces.
+                var key = _s.SgdbKey ?? throw new UserError("Añade la clave de SteamGridDB en Ajustes › Cuentas.");
+                var client = new SteamGridDbClient(_http, key);
+                var hits = (await client.SearchAsync(Str(a, "query") ?? "")).Take(8).ToList();
+                using var gate = new SemaphoreSlim(3);
+                var games = await Task.WhenAll(hits.Select(async g =>
+                {
+                    await gate.WaitAsync();
+                    try
+                    {
+                        SteamGridDbClient.Grid? grid = null;
+                        try { grid = await client.GridForGameAsync(g.Id); }
+                        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { /* sin miniatura */ }
+                        return new { id = g.Id.ToString(), name = g.Name, year = g.Year, verified = g.Verified, thumb = grid?.Thumb ?? grid?.Url };
+                    }
+                    finally { gate.Release(); }
+                }));
+                return new { games };
+            }
+
+            case "covers.reset":
+                await _covers.ResetAsync();
+                return null;
 
             case "open.url":
             {
@@ -279,7 +305,7 @@ public sealed class Bridge
         path = Path.GetFullPath(path);
         var doc = DocumentService.Load(path);
         Watch(path);
-        _s.AddRecent(path); _s.Save();
+        _s.AddRecent(path); _s.Save(); _win.RecentChanged(_s.Recent);
         return new
         {
             doc, path, kind = DocumentService.KindFromPath(path) == FileKind.Md ? "md" : "txt",

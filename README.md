@@ -7,13 +7,17 @@ App de Windows para crear y editar tus listas de juegos (`.txt` y `.md`) con el 
 `publish\Checkpoint.exe`. Es un solo archivo y no necesita instalar nada: usa WebView2, que ya viene
 con Windows 11. También puedes arrastrar un `.txt` o un `.md` al `.exe` o a la ventana.
 
+**Una sola ventana:** si Checkpoint ya está abierto, abrir un archivo con él (doble clic, «Abrir con», el acceso
+directo) lo lleva a esa ventana en lugar de abrir otra; si tienes cambios sin guardar, te pregunta antes. Con clic
+derecho en su icono de la barra de tareas o de Inicio salen tus **listas recientes** (Jump List).
+
 **Linux:** descarga `Checkpoint-<versión>-x86_64.AppImage` (PC) o `Checkpoint-<versión>-aarch64.AppImage`
 (ARM: Raspberry Pi 4/5, portátiles ARM) de las [Releases](https://github.com/calebgilchu-beep/Checkpoint/releases),
 dale permiso de ejecución y ábrelo:
 
 ```
 chmod +x Checkpoint-*.AppImage
-./Checkpoint-1.2.0-x86_64.AppImage
+./Checkpoint-1.3.1-x86_64.AppImage
 ```
 
 Necesita WebKitGTK 4.1 y libfuse2 del sistema. En Debian/Ubuntu:
@@ -142,9 +146,12 @@ Aprovecha lo que ofrece Markdown, y cada opción se activa o desactiva en Ajuste
     la comunidad (600×900, estáticas, sin NSFW ni humor) y también hay de juegos de Nintendo y PlayStation.
   - **Cómo conseguir la clave:** es gratuita. Inicia sesión en steamgriddb.com, ve a Preferencias › API y pégala
     en Ajustes › Cuentas. Al guardarla se comprueba y se vuelven a buscar las portadas.
-  - **Portada elegida a mano:** en el campo «Portada de SteamGridDB» del panel del juego pega el número o el enlace
-    (`steamgriddb.com/game/5245268` para Super Mario Odyssey). Se guarda como `{sgdb:5245268}` y manda sobre la
-    búsqueda automática.
+  - **Portada elegida a mano:** en el campo «Portada de SteamGridDB» del panel del juego pulsa **Buscar**: sale una
+    galería con los juegos que coinciden y su carátula, y eliges el correcto. También puedes pegar el número o el
+    enlace (`steamgriddb.com/game/5245268` para Super Mario Odyssey). Se guarda como `{sgdb:5245268}` y manda sobre
+    la búsqueda automática.
+  - **Volver a buscar portadas** (Ajustes › Apariencia): olvida qué portada tocaba a cada juego, también los «no
+    encontrado», y las busca otra vez. Las imágenes descargadas no se borran.
   - **Si SteamGridDB no tiene el juego,** o no hay clave, se busca en la tienda pública de Steam, sin cuenta.
   - **Si no hay portada en ningún sitio,** se muestra una carátula con el nombre del juego.
   - Las miniaturas del `.md` siguen enlazando a Steam, porque necesitan una dirección pública fija.
@@ -202,7 +209,7 @@ src/ListaJuegos.Core   formato .txt/.md (TxtFormat, MdFormat, EntryLine), campos
 src/ListaJuegos.App    ventana WPF + WebView2; la interfaz (ui/) va dentro del .exe y se sirve en https://app.lj/
 src/Checkpoint.Linux   ventana de Linux con Photino (WebKitGTK); comparte Bridge, ajustes y ui/ con la de Windows
 packaging/linux        AppRun, .desktop, icono y build-appimage.sh (lo usa .github/workflows/linux-appimage.yml)
-tests/                 217 pruebas xUnit (LJ_NET=1 activa las que usan la tienda real de Steam)
+tests/                 219 pruebas xUnit (LJ_NET=1 activa las que usan la tienda real de Steam)
 tools/                 pruebas de punta a punta con UI Automation, capturas, icono y sprite
 ```
 

@@ -138,6 +138,16 @@ public sealed class CoverService
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException) { return false; }
     }
 
+    /// <summary>
+    /// Olvida lo que se sabe de cada juego (también los «no encontrado») para que se vuelvan a buscar todas las portadas.
+    /// Las imágenes ya descargadas se quedan: si la búsqueda da la misma, no se descarga otra vez.
+    /// </summary>
+    public async Task ResetAsync()
+    {
+        _index.Clear();
+        await SaveIndexAsync();
+    }
+
     /// <summary>appid de Steam deducido para ese título (si se buscó antes).</summary>
     public string? KnownAppId(string title) =>
         _index.TryGetValue("t:" + TitleMatch.Key(title), out var i) ? i.AppId : null;

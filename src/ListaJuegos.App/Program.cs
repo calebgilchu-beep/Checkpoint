@@ -18,7 +18,11 @@ public static class Program
         var o = CliParser.Parse(args);
         if (!o.IsCli)
         {
-            var app = new App();
+            // Ya hay una ventana abierta: se le pasa la lista (o solo se trae al frente) y esta instancia termina.
+            using var single = SingleInstance.Acquire();
+            var file = args.FirstOrDefault(File.Exists);
+            if (!single.IsFirst && SingleInstance.Forward(file is null ? null : Path.GetFullPath(file))) return 0;
+            var app = new App { Single = single };
             app.InitializeComponent();
             return app.Run();
         }

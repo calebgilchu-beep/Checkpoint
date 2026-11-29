@@ -123,6 +123,16 @@ const Mock = {
         return { changes: todo.map(e => ({ entryId: e.id, title: e.title, field: 'ttb: 12h', igdbName: e.title })), notFound: [], unsure: [], skipped: 0 };
       }
       case 'igdb.check': return { ok: true };
+      case 'covers.reset': return null;
+      case 'sgdb.search': { // resultados de ejemplo con las portadas de la maqueta
+        await new Promise(r => setTimeout(r, 300));
+        const q = (a.query || '').toLowerCase();
+        return { games: [
+          { id: '5245268', name: a.query, year: 2017, verified: true, thumb: 'mock/covers/steam_1113000.jpg' },
+          { id: '5258001', name: `${a.query}: Deluxe Edition`, year: 2019, verified: false, thumb: 'mock/covers/steam_391540.jpg' },
+          { id: '5260002', name: `${a.query} (Demo)`, year: null, verified: false, thumb: null }
+        ].filter(() => q.length >= 2) };
+      }
       case 'window.fullscreen': return { on: a.on ?? !S.fullScreen };
       case 'import.scan': {
         // Datos de ejemplo de RetroAchievements y de los emuladores (sin red ni disco)
@@ -923,11 +933,18 @@ function renderDetail() {
   const same = d.dataset.eid === e.id;
   const scrollTop = same ? d.querySelector('.detail__scroll')?.scrollTop || 0 : 0;
   const focusId = same && d.contains(document.activeElement) ? document.activeElement.id : '';
+  // …y la posición del cursor o la selección dentro del campo (date y number no la tienen y lanzan)
+  let caret = null;
+  if (focusId) { try { const a = document.activeElement; if (typeof a.selectionStart === 'number') caret = [a.selectionStart, a.selectionEnd, a.selectionDirection]; } catch { } }
   d.dataset.eid = e.id;
   const scroller = h('div', { class: 'detail__scroll' }, ctx, quick, form);
   d.replaceChildren(ambientEl(e), scroller, actions);
   scroller.scrollTop = scrollTop;
-  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+  if (focusId) {
+    const f = document.getElementById(focusId);
+    f?.focus({ preventScroll: true });
+    if (caret && f) { try { f.setSelectionRange(...caret); } catch { } }
+  }
   renderCatSuggestion(e);
 }
 
@@ -944,11 +961,75 @@ function sgdbField(e) {
         oninput: ev => { beginEdit(); const v = ev.target.value; const gid = parse(v); if (gid || !v.trim()) { F.set(e, 'sgdb', gid ? `sgdb:${gid}` : null); dirtyChanged(); } },
         // al confirmar (Intro o salir del campo) se busca la portada nueva y se deja solo el número
         onchange: ev => { const gid = parse(ev.target.value); ev.target.value = gid || ''; if (!gid) F.set(e, 'sgdb', null); updateItem(e.id); queueCovers(); renderDetailCoverSoon(e); } }),
+      S.settings.hasSgdbKey ? h('button', { type: 'button', class: 'btn btn--secondary btn--sm', id: 'dSgdbFind', onclick: () => openSgdbPicker(e.id) }, icon('search', 'i i--sm'), 'Buscar') : null,
       id ? h('button', { type: 'button', class: 'btn btn--secondary btn--sm', onclick: () => open(id) }, icon('external-link', 'i i--sm'), 'Ver') : null),
     h('span', { class: 'hint', id: 'dSgdbHint' }, S.settings.hasSgdbKey
-      ? 'Abre el juego en steamgriddb.com y copia el número del enlace (…/game/5245268). Se guarda como {sgdb:id} y manda sobre la búsqueda automática.'
+      ? 'Pulsa «Buscar» para elegir el juego en SteamGridDB, o pega el número de su enlace (…/game/5245268). Se guarda como {sgdb:id} y manda sobre la búsqueda automática.'
       : 'Necesita la clave de SteamGridDB (Ajustes › Cuentas). Se guarda como {sgdb:id}.'));
 }
+// Buscador de SteamGridDB: lista los juegos que coinciden con su carátula y, al elegir uno, guarda {sgdb:id}.
+function openSgdbPicker(eid) {
+  const x = findEntry(eid);
+  if (!x) return;
+  const e = x.e;
+  const dlg = $('#dlgSgdb');
+  const list = h('ul', { class: 'sgdb-list', id: 'sgdbList', 'aria-labelledby': 'sgdbResTitle' });
+  const count = h('span', { class: 'muted', id: 'sgdbCount', role: 'status', 'aria-live': 'polite' });
+  const q = h('input', { id: 'sgdbQ', class: 'input', type: 'search', value: e.title || '', autocomplete: 'off', 'aria-label': 'Nombre del juego en SteamGridDB' });
+  let seq = 0;
+  const apply = (val, label, msg) => {
+    const before = snapshot();
+    F.set(e, 'sgdb', val);
+    commit(before, label);
+    dlg.close();
+    updateItem(e.id); queueCovers(); renderDetail();
+    toast(msg);
+    $('#dSgdbFind')?.focus();
+  };
+  const search = async () => {
+    const my = ++seq;
+    const term = q.value.trim();
+    if (term.length < 2) { count.textContent = tr('Escribe al menos 2 letras.'); list.replaceChildren(); return; }
+    count.textContent = tr('Buscando…');
+    list.setAttribute('aria-busy', 'true');
+    let r;
+    try { r = await Host.call('sgdb.search', { query: term }); }
+    catch (err) {
+      if (my !== seq) return;
+      list.removeAttribute('aria-busy'); count.textContent = '';
+      list.replaceChildren(h('li', { class: 'msg msg--warn' }, icon('triangle-alert'), h('span', { text: err.message })));
+      return;
+    }
+    if (my !== seq) return;
+    list.removeAttribute('aria-busy');
+    const games = r?.games || [];
+    const cur = F.sgdb(e);
+    list.replaceChildren(...games.map(g => h('li', null,
+      h('button', { type: 'button', class: 'sgdb-pick', 'aria-pressed': String(cur === g.id),
+        'aria-label': `${g.name}${g.year ? ', ' + g.year : ''}${g.thumb ? '' : ', ' + tr('sin carátula')}`,
+        onclick: () => apply(`sgdb:${g.id}`, 'elegir portada de SteamGridDB', `${tr('Portada de SteamGridDB:')} ${g.name}`) },
+        g.thumb ? h('img', { src: g.thumb, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', decoding: 'async' }) : h('span', { class: 'sgdb-pick__none' }, icon('image', 'i')),
+        h('span', { class: 'sgdb-pick__name', 'data-notr': '' }, document.createTextNode(g.name)),
+        h('span', { class: 'sgdb-pick__meta' }, g.year ? document.createTextNode(String(g.year)) : null, g.verified ? h('span', null, g.year ? ' · ' : '', 'verificado') : null)))));
+    count.textContent = tr(games.length ? plural(games.length, 'resultado', 'resultados') : 'Ningún juego con ese nombre en SteamGridDB.');
+  };
+  q.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); search(); } });
+  dlg.replaceChildren(
+    h('div', { class: 'dlg__head' }, h('h2', { id: 'sgdbTitle', style: 'display:flex;align-items:center;gap:10px' }, icon('image'), 'Elegir portada en SteamGridDB'), h('button', { class: 'btn btn--ghost btn--icon', 'aria-label': 'Cerrar', onclick: () => dlg.close() }, icon('x'))),
+    h('div', { class: 'dlg__body' },
+      h('p', { class: 'lead', id: 'sgdbLead' }, 'Busca el juego y elige el correcto: se usa su carátula mejor valorada. Solo se envía a SteamGridDB el texto que busques.'),
+      h('div', { class: 'inline sgdb-search' }, q, h('button', { type: 'button', class: 'btn btn--primary', onclick: search }, icon('search', 'i i--sm'), 'Buscar')),
+      h('div', { class: 'imp-tools' }, h('h3', { class: 'sub', id: 'sgdbResTitle' }, 'Juegos'), h('span', { class: 'grow' }), count),
+      list),
+    h('div', { class: 'dlg__foot' },
+      F.sgdb(e) ? h('button', { class: 'btn btn--ghost', onclick: () => apply(null, 'quitar portada de SteamGridDB', tr('Se vuelve a la portada automática')) }, 'Quitar la elegida') : null,
+      h('span', { class: 'grow' }),
+      h('button', { class: 'btn btn--secondary', onclick: () => dlg.close() }, 'Cerrar')));
+  if (!dlg.open) dlg.showModal();
+  q.focus(); q.select();
+  search();
+}
+
 // Tras cambiar el id, la miniatura y el fondo del inspector se actualizan cuando llega la portada (evento «cover»)
 function renderDetailCoverSoon(e) {
   const th = document.querySelector('.detail__thumb');
@@ -1511,6 +1592,14 @@ function openSettings() {
       ? 'Busca cada título en SteamGridDB (con tu clave) y, si no la encuentra, en la tienda de Steam. Las imágenes se guardan en este PC.'
       : 'Busca cada título en la tienda de Steam (sin cuenta) y guarda las imágenes en este PC. Con una clave de SteamGridDB (abajo, en Cuentas) también salen las de Nintendo y PlayStation.', st.covers,
       v => { setS({ covers: v }); if (v) queueCovers(true); }),
+    st.covers ? h('div', { class: 'setting' }, h('div', null, h('span', { style: 'font-weight:500' }, 'Volver a buscar portadas'), h('small', null, 'Olvida qué portada tocaba a cada juego (también las que no se encontraron) y las busca otra vez. Las ya descargadas no se borran.')),
+      h('button', { class: 'btn btn--secondary btn--sm', onclick: async ev => {
+        const b = ev.currentTarget;
+        b.disabled = true;
+        try { await Host.call('covers.reset'); S.covers.clear(); S.coverReq.clear(); render(); queueCovers(true, true); toast('Buscando las portadas otra vez…'); }
+        catch (err) { toast(err.message); }
+        finally { b.disabled = false; }
+      } }, icon('refresh-cw', 'i i--sm'), 'Volver a buscar')) : null,
 
     h('h3', { class: 'sub' }, 'Al abrir la app'),
     h('div', { class: 'setting' }, h('div', null, h('label', { for: 'sResume', style: 'font-weight:500' }, 'Última lista abierta'), h('small', null, 'Qué hacer al abrir Checkpoint sin indicar un archivo.')),
@@ -2906,7 +2995,7 @@ async function init() {
   });
   wireMenu('#btnSectionMenu', '#sectionMenu');
   $('#sectionMenu').addEventListener('click', ev => { const b = ev.target.closest('[data-sec]'); if (b) sectionAction(b.dataset.sec); });
-  ['#dlgImport', '#dlgSettings', '#dlgHelp', '#dlgNext'].forEach(s => closeOnBackdrop($(s)));
+  ['#dlgImport', '#dlgSettings', '#dlgHelp', '#dlgNext', '#dlgSgdb'].forEach(s => closeOnBackdrop($(s)));
   $('#dlgWelcome').addEventListener('close', onWelcomeClosed);
   $('#dlgNext').addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) ($('#btnNext') || $('#main')).focus(); });
   $('#dlgImport').addEventListener('close', () => { $('#statusLeft').textContent = ''; render(); restoreFocusToSelected(); });
