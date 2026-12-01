@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using ListaJuegos.Core.Container;
 using ListaJuegos.Core.Stats;
 
 namespace ListaJuegos.Core.Cli;
@@ -14,6 +15,8 @@ public sealed record CliContext
     /// <summary>Poner al día «(Actualizado el …)» al guardar.</summary>
     public bool UpdateDate { get; init; } = true;
     public DateTime Today { get; init; } = DateTime.Now;
+    /// <summary>Versión de la app, para la cabecera del .checkpoint.</summary>
+    public string? AppVersion { get; init; }
 }
 
 public static class CliExit
@@ -57,7 +60,8 @@ public static class CliRunner
 
         try
         {
-            var doc = DocumentService.Load(path);
+            var password = o.Password ?? Environment.GetEnvironmentVariable("CHECKPOINT_PASSWORD");
+            var doc = DocumentService.LoadAny(path, password, out var session);
             switch (o.Command)
             {
                 case CliCommand.Stats:
@@ -70,7 +74,7 @@ public static class CliRunner
                 case CliCommand.Add:
                 {
                     var x = ListEdit.Add(doc, o.Title!, o.Platform!, o.Section, o.Saga, ctx.Today);
-                    Save(doc, path, ctx);
+                    Save(doc, path, ctx, session);
                     output.WriteLine($"Añadido «{x.Entry.Title}» ({x.Entry.Platforms}) a «{x.Section.Name}»{Where(x.Block)}.");
                     return CliExit.Ok;
                 }
@@ -82,12 +86,25 @@ public static class CliRunner
                         output.WriteLine($"«{o.Title!.Trim()}» ya estaba completado. No se ha cambiado nada.");
                         return CliExit.Ok;
                     }
-                    Save(doc, path, ctx);
+                    Save(doc, path, ctx, session);
                     output.WriteLine($"Completado «{x.Entry.Title.Trim()}»: movido a «{x.Section.Name}»{Where(x.Block)} con fecha {x.Entry.Date}.");
+                    return CliExit.Ok;
+                }
+                case CliCommand.Export:
+                {
+                    var dest = Path.GetFullPath(o.ExportPath!);
+                    if (string.Equals(dest, path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        error.WriteLine("Checkpoint: el destino de --export es la propia lista.");
+                        return CliExit.Usage;
+                    }
+                    Export(doc, session, dest, password, ctx);
+                    output.WriteLine($"Exportado a «{dest}».");
                     return CliExit.Ok;
                 }
             }
         }
+        catch (CheckpointException e) { error.WriteLine($"Checkpoint: {e.Message}"); return e.Code == CheckpointError.NeedPassword ? CliExit.Usage : CliExit.Failure; }
         catch (ListEditException e) { error.WriteLine($"Checkpoint: {e.Message}"); return CliExit.NotFound; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -104,11 +121,30 @@ public static class CliRunner
         _ => ""
     };
 
-    private static void Save(GameDocument doc, string path, CliContext ctx)
+    private static void Save(GameDocument doc, string path, CliContext ctx, CheckpointSession? session)
     {
         if (ctx.UpdateDate) DocumentService.TouchHeaderDate(doc, ctx.Today);
         // Cada ejecución es una «sesión»: la primera (y única) escritura deja el .bak si está activado.
-        DocumentService.Save(doc, path, ctx.Backup);
+        if (session != null) DocumentService.SaveCheckpoint(session, doc, path, ctx.Backup, ctx.AppVersion);
+        else DocumentService.Save(doc, path, ctx.Backup);
+    }
+
+    /// <summary>Convierte la lista al formato que indica la extensión del destino. De .checkpoint a .checkpoint se
+    /// conservan versiones y portadas; de .txt o .md a .checkpoint, el archivo nuevo parte de cero.</summary>
+    private static void Export(GameDocument doc, CheckpointSession? session, string dest, string? password, CliContext ctx)
+    {
+        var kind = DocumentService.KindFromPath(dest);
+        if (kind == FileKind.Checkpoint)
+        {
+            var s = session ?? CheckpointSession.New(doc);
+            if (session == null) s.Password = string.IsNullOrEmpty(password) ? null : password;
+            DocumentService.SaveCheckpoint(s, doc, dest, false, ctx.AppVersion);
+            return;
+        }
+        // A .txt o .md se escribe con los escritores de siempre; los ajustes de .md del .checkpoint van en la propia lista.
+        var text = DocumentService.Serialize(doc, kind);
+        var (bytes, _, _) = DocumentService.Encode(text, doc.Layout);
+        File.WriteAllBytes(dest, bytes);
     }
 
     private static readonly JsonSerializerOptions JsonOut = new(Json.Options) { WriteIndented = true };

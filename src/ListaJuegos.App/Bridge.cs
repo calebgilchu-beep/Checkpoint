@@ -4,9 +4,11 @@ using System.Net.Http;
 using System.Text.Json;
 using ListaJuegos.Core;
 using ListaJuegos.Core.Connectors;
+using ListaJuegos.Core.Container;
 using ListaJuegos.Core.Stats;
 using ListaJuegos.Core.Suggest;
 using ListaJuegos.Core.Sync;
+using ListaJuegos.Core.Update;
 
 namespace ListaJuegos.App;
 
@@ -19,6 +21,15 @@ public sealed class Bridge
     private readonly CoverService _covers;
     private readonly HashSet<string> _backedUp = new(StringComparer.OrdinalIgnoreCase);
     private FileChangeWatcher? _watch;
+    /// <summary>El .checkpoint abierto (contraseña, versiones, portadas); null si la lista viene de un .txt o .md.</summary>
+    private CheckpointSession? _cp;
+    private string? _cpPath;
+    /// <summary>Icono elegido en esta sesión y aún sin guardar (.ico; vacío = quitado). _iconTouched = hay cambio pendiente.</summary>
+    private byte[]? _iconOverride;
+    private bool _iconTouched;
+    private UpdateInfo? _update;
+    private bool _updating;
+    private static readonly HttpClient UpdateHttp = UpdateService.CreateClient();
     public string? StartupFile { get; set; }
 
     public Bridge(IHostUi win, AppSettings settings, HttpClient http)
@@ -52,6 +63,7 @@ public sealed class Bridge
 
             case "file.new":
                 Watch(null);
+                _cp = null; _cpPath = null; _iconOverride = null; _iconTouched = false;
                 return new { doc = DocumentService.NewTemplate(DateTime.Now) };
 
             case "file.open":
@@ -61,15 +73,16 @@ public sealed class Bridge
                 {
                     path = _win.PickOpen(Lang.T("Abrir lista de juegos", "Open game list", "Abrir lista de jogos"), new[]
                     {
-                        new FileFilter(Lang.T("Listas de juegos", "Game lists", "Listas de jogos"), "txt", "md", "markdown"),
+                        new FileFilter(Lang.T("Listas de juegos", "Game lists", "Listas de jogos"), "txt", "md", "markdown", "checkpoint"),
                         new FileFilter(Lang.T("Texto", "Text", "Texto"), "txt"),
                         new FileFilter("Markdown", "md", "markdown"),
+                        new FileFilter("Checkpoint", "checkpoint"),
                         new FileFilter(Lang.T("Todos los archivos", "All files", "Todos os arquivos"), "*")
                     }, InitialDir());
                     if (path == null) return null;
                 }
                 if (!File.Exists(path)) throw new UserError("Ese archivo ya no existe.");
-                return OpenPath(path);
+                return OpenPath(path, Str(a, "password"));
             }
 
             case "file.save":
@@ -80,11 +93,12 @@ public sealed class Bridge
                 var path = current;
                 if (path == null || asKind != null)
                 {
-                    var kind = asKind ?? (current != null ? (DocumentService.KindFromPath(current) == FileKind.Md ? "md" : "txt") : "txt");
+                    var kind = asKind ?? (current != null ? DocumentService.KindName(DocumentService.KindFromPath(current)) : "txt");
                     var baseName = current != null ? Path.GetFileNameWithoutExtension(current) : "Juegos que me he pasado";
+                    var (idx, ext) = kind switch { "md" => (2, ".md"), "checkpoint" => (3, CheckpointFile.Extension), _ => (1, ".txt") };
                     path = _win.PickSave(Lang.T("Guardar lista de juegos", "Save game list", "Salvar lista de jogos"),
-                        new[] { new FileFilter(Lang.T("Texto", "Text", "Texto"), "txt"), new FileFilter("Markdown", "md") },
-                        kind == "md" ? 2 : 1, kind == "md" ? ".md" : ".txt", baseName + (kind == "md" ? ".md" : ".txt"),
+                        new[] { new FileFilter(Lang.T("Texto", "Text", "Texto"), "txt"), new FileFilter("Markdown", "md"), new FileFilter("Checkpoint", "checkpoint") },
+                        idx, ext, baseName + ext,
                         (current != null ? Path.GetDirectoryName(current) : null) ?? InitialDir());
                     if (path == null) return null;
                 }
@@ -93,15 +107,37 @@ public sealed class Bridge
                 bool backup;
                 lock (_backedUp) backup = _s.Backup && _backedUp.Add(Path.GetFullPath(path));
                 SaveResult res;
+                var target = DocumentService.KindFromPath(path);
                 // Escritura propia: el vigilante no la confunde con un cambio externo.
                 using (_watch != null && string.Equals(_watch.FilePath, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) ? _watch.OwnWrite() : null)
-                    res = DocumentService.Save(doc, path, backup);
+                {
+                    if (target == FileKind.Checkpoint)
+                    {
+                        // Versiones y portadas viajan con la lista aunque se guarde en otro .checkpoint
+                        var session = _cp ?? CheckpointSession.New(doc);
+                        if (Bool(a, "removePassword")) session.Password = null;
+                        else if (Str(a, "password") is { Length: > 0 } pw) session.Password = pw;
+                        doc.ListSettings ??= new ListSettings();
+                        if (_iconTouched) session.SetIcon(_iconOverride);
+                        if (doc.ListSettings.EmbedCovers && _s.Covers && a.TryGetProperty("coverFiles", out var cf) && cf.ValueKind == JsonValueKind.Object)
+                            session.SetCovers(EmbeddedCovers(cf));
+                        res = DocumentService.SaveCheckpoint(session, doc, path, backup, AppVersion);
+                        _cp = session; _cpPath = Path.GetFullPath(path);
+                        _iconOverride = null; _iconTouched = false;
+                    }
+                    else
+                    {
+                        res = DocumentService.Save(doc, path, backup);
+                        _cp = null; _cpPath = null; _iconOverride = null; _iconTouched = false;
+                    }
+                }
                 Watch(path);
                 _s.AddRecent(path); _s.Save(); _win.RecentChanged(_s.Recent);
                 return new
                 {
-                    doc, path, kind = DocumentService.KindFromPath(path) == FileKind.Md ? "md" : "txt",
-                    encoding = doc.Layout.EncodingName, newLine = NewLineName(doc), upgraded = res.EncodingUpgraded, recent = _s.RecentList()
+                    doc, path, kind = DocumentService.KindName(target),
+                    encoding = doc.Layout.EncodingName, newLine = NewLineName(doc), upgraded = res.EncodingUpgraded, recent = _s.RecentList(),
+                    checkpoint = CheckpointInfo()
                 };
             }
 
@@ -109,11 +145,80 @@ public sealed class Bridge
             {
                 var doc = Doc(a);
                 ApplyMarkdownDefaults(doc);
-                return new { text = DocumentService.Serialize(doc, Str(a, "kind") == "md" ? FileKind.Md : FileKind.Txt) };
+                return new { text = DocumentService.Serialize(doc, DocumentService.KindFromName(Str(a, "kind"))) };
             }
 
             case "file.parse":
-                return new { doc = DocumentService.Parse(Str(a, "text") ?? "", Str(a, "kind") == "md" ? FileKind.Md : FileKind.Txt) };
+                return new { doc = DocumentService.Parse(Str(a, "text") ?? "", DocumentService.KindFromName(Str(a, "kind"))) };
+
+            // ───── .checkpoint: resumen de la cabecera, versiones y exportación ─────
+            case "checkpoint.peek":
+            {
+                var path = Str(a, "path");
+                if (path == null || !File.Exists(path) || !CheckpointFile.IsCheckpointPath(path)) return null;
+                try
+                {
+                    var h = CheckpointFile.PeekFile(path);
+                    return new { encrypted = h.Encrypted, meta = h.Meta, version = h.AppVersion };
+                }
+                catch (Exception e) when (e is CheckpointException or IOException or UnauthorizedAccessException) { return null; }
+            }
+
+            case "checkpoint.icon.set":
+            {
+                // La interfaz entrega la imagen ya recortada a un cuadrado: un PNG por tamaño (data URL). Aquí se valida y se empaqueta.
+                if (Bool(a, "clear")) { _iconOverride = null; _iconTouched = true; return new { icon = (string?)null }; }
+                if (!a.TryGetProperty("pngs", out var list) || list.ValueKind != JsonValueKind.Array) throw new UserError("Falta la imagen del icono.");
+                var pngs = new List<byte[]>();
+                foreach (var it in list.EnumerateArray())
+                {
+                    var d = it.GetString() ?? "";
+                    var comma = d.IndexOf(',');
+                    if (!d.StartsWith("data:image/png;base64,", StringComparison.Ordinal) || comma < 0) throw new UserError("La imagen del icono no es válida.");
+                    try { pngs.Add(Convert.FromBase64String(d[(comma + 1)..])); } catch (FormatException) { throw new UserError("La imagen del icono no es válida."); }
+                }
+                try { _iconOverride = IconBuilder.BuildIco(pngs); }
+                catch (ArgumentException e) { throw new UserError(e.Message); }
+                _iconTouched = true;
+                return new { icon = IconDataUrl(_iconOverride) };
+            }
+
+            case "checkpoint.icon.export":
+            {
+                var ico = EffectiveIcon() ?? throw new UserError("Esta lista no tiene icono propio.");
+                var path = _win.PickSave(Lang.T("Exportar icono", "Export icon", "Exportar ícone"),
+                    new[] { new FileFilter(Lang.T("Icono", "Icon", "Ícone"), "ico") }, 1, ".ico", "Icono.ico", InitialDir());
+                if (path == null) return null;
+                File.WriteAllBytes(path, ico);
+                return new { path };
+            }
+
+            case "checkpoint.history":
+                return new { versions = _cp?.VersionList() ?? Enumerable.Empty<object>() };
+
+            case "checkpoint.restore":
+            {
+                var v = _cp?.FindVersion(Str(a, "id") ?? "") ?? throw new UserError("Esa versión ya no está en el archivo.");
+                var restored = CheckpointFile.CloneDoc(v.Doc);
+                // Los ajustes y las notas de la lista son de ahora, no de la versión: solo vuelve el contenido
+                restored.ListSettings = Doc(a).ListSettings ?? restored.ListSettings;
+                return new { doc = restored, ts = v.Ts };
+            }
+
+            case "checkpoint.exportVersion":
+            {
+                var v = _cp?.FindVersion(Str(a, "id") ?? "") ?? throw new UserError("Esa versión ya no está en el archivo.");
+                var kind = Str(a, "as") == "md" ? "md" : "txt";
+                var ext = "." + kind;
+                var path = _win.PickSave(Lang.T("Exportar versión", "Export version", "Exportar versão"),
+                    new[] { new FileFilter(Lang.T("Texto", "Text", "Texto"), "txt"), new FileFilter("Markdown", "md") },
+                    kind == "md" ? 2 : 1, ext, "Versión " + v.Ts.ToString("yyyy-MM-dd HH.mm") + ext, InitialDir());
+                if (path == null) return null;
+                var snap = CheckpointFile.CloneDoc(v.Doc);
+                ApplyMarkdownDefaults(snap);
+                DocumentService.Save(snap, path, false);
+                return new { path };
+            }
 
             case "state.dirty":
                 _win.SetDirty(Bool(a, "dirty"), Str(a, "title") ?? "Checkpoint");
@@ -291,6 +396,52 @@ public sealed class Bridge
             case "window.fullscreen":
                 return new { on = _win.SetFullScreen(a.TryGetProperty("on", out var fs) && fs.ValueKind is JsonValueKind.True or JsonValueKind.False ? fs.GetBoolean() : !_win.FullScreen) };
 
+            // ───── actualizador: consulta GitHub, descarga, comprueba el SHA-256 y sustituye la app ─────
+            case "update.check":
+            {
+                var manual = Bool(a, "manual");
+                if (!manual && (!_s.UpdateCheck || (_s.LastUpdateCheck is { } last && DateTime.Now - last < TimeSpan.FromHours(6)))) return new { available = false, skipped = true };
+                var current = typeof(Bridge).Assembly.GetName().Version ?? new Version(0, 0);
+                UpdateInfo? info;
+                try { info = await UpdateService.CheckAsync(UpdateHttp, current); }
+                catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or UpdateException)
+                {
+                    if (!manual) return new { available = false, skipped = true };
+                    throw new UserError(e is UpdateException ? e.Message : "No se pudo consultar GitHub. Comprueba la conexión a Internet.");
+                }
+                _s.LastUpdateCheck = DateTime.Now; _s.Save();
+                if (info == null || (!manual && info.Version == _s.SkipVersion)) { _update = null; return new { available = false, current = current.ToString(3) }; }
+                _update = info;
+                var mode = UpdateService.ModeFor(info);
+                return new { available = true, version = info.Version, notes = info.Notes, page = info.PageUrl, mode = mode.ToString().ToLowerInvariant(), size = info.Asset?.Size ?? 0L, current = current.ToString(3) };
+            }
+
+            case "update.skip":
+                _s.SkipVersion = Str(a, "version"); _s.Save();
+                return null;
+
+            case "update.apply":
+            {
+                var info = _update ?? throw new UserError("Busca actualizaciones primero.");
+                var mode = UpdateService.ModeFor(info);
+                if (mode == UpdateMode.Manual) { _win.OpenUrl(info.PageUrl); return new { opened = true }; }
+                if (_updating) throw new UserError("Ya se está descargando la actualización.");
+                _updating = true;
+                try
+                {
+                    var asset = mode == UpdateMode.Installer ? info.Installer! : info.Asset!;
+                    var dir = Path.Combine(AppSettings.DataFolder, "updates");
+                    var pkg = await UpdateService.DownloadVerifiedAsync(UpdateHttp, info, asset, dir, (done, total) => _win.PostEvent("updateProgress", new { done, total }));
+                    if (mode == UpdateMode.Installer) UpdateService.RunInstaller(pkg);
+                    else UpdateService.ReplaceAndRestart(pkg, Str(a, "path"));
+                }
+                catch (UpdateException e) { throw new UserError(e.Message); }
+                finally { _updating = false; }
+                _s.Save();
+                _win.ForceClose();
+                return new { restarting = true };
+            }
+
             case "app.quit":
                 _win.ForceClose();
                 return null;
@@ -300,18 +451,75 @@ public sealed class Bridge
 
     // ───────────────────────────── archivos ─────────────────────────────
 
-    private object OpenPath(string path)
+    private static string? AppVersion => typeof(Bridge).Assembly.GetName().Version?.ToString(3);
+
+    private object OpenPath(string path, string? password = null)
     {
         path = Path.GetFullPath(path);
-        var doc = DocumentService.Load(path);
+        // Recargar el mismo .checkpoint (vigilante, «Volver a abrir») no vuelve a pedir la contraseña
+        if (password == null && _cp != null && string.Equals(_cpPath, path, StringComparison.OrdinalIgnoreCase)) password = _cp.Password;
+        GameDocument doc;
+        CheckpointSession? session;
+        try { doc = DocumentService.LoadAny(path, password, out session); }
+        catch (CheckpointException e) when (e.Code == CheckpointError.NeedPassword)
+        {
+            return new { needPassword = true, path };
+        }
+        catch (CheckpointException e) { throw new UserError(e.Message); }
+        _cp = session; _cpPath = session != null ? path : null;
+        _iconOverride = null; _iconTouched = false;
+        if (session is { Data.Covers.Count: > 0 })
+        {
+            var covers = session.Data.Covers.Select(c => SafeCover(c.Key, c.Value)).Where(c => c.bytes != null).Select(c => (c.key, c.ext, c.bytes!)).ToList();
+            _ = ImportCoversAsync(covers);
+        }
         Watch(path);
         _s.AddRecent(path); _s.Save(); _win.RecentChanged(_s.Recent);
         return new
         {
-            doc, path, kind = DocumentService.KindFromPath(path) == FileKind.Md ? "md" : "txt",
-            encoding = doc.Layout.EncodingName, newLine = NewLineName(doc), recent = _s.RecentList()
+            doc, path, kind = DocumentService.KindName(DocumentService.KindFromPath(path)),
+            encoding = doc.Layout.EncodingName, newLine = NewLineName(doc), recent = _s.RecentList(),
+            checkpoint = CheckpointInfo()
         };
     }
+
+    /// <summary>Portadas incrustadas → caché de portadas (sin pisar las que ya hay); avisa a la interfaz si se añadió alguna.</summary>
+    private async Task ImportCoversAsync(List<(string key, string ext, byte[] bytes)> covers)
+    {
+        try
+        {
+            if (await _covers.ImportEmbeddedAsync(covers) > 0) _win.PostEvent("coversImported", new { });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* sin portadas incrustadas */ }
+    }
+
+    private IEnumerable<(string key, string ext, byte[] bytes)> EmbeddedCovers(JsonElement files)
+    {
+        foreach (var p in files.EnumerateObject())
+        {
+            if (p.Value.ValueKind != JsonValueKind.String) continue;
+            if (_covers.ReadForEmbedding(p.Value.GetString()!) is { } c) yield return (p.Name, c.ext, c.bytes);
+        }
+    }
+
+    private static (string key, string ext, byte[]? bytes) SafeCover(string key, CheckpointCover c)
+    {
+        try { return (key, c.Ext.ToLowerInvariant(), Convert.FromBase64String(c.Data)); }
+        catch (FormatException) { return (key, c.Ext, null); }
+    }
+
+    /// <summary>El icono vigente: el elegido y aún sin guardar o, si no, el del archivo. Null si no hay.</summary>
+    private byte[]? EffectiveIcon() => _iconTouched ? (_iconOverride is { Length: > 0 } ? _iconOverride : null) : _cp?.Icon;
+
+    private static string? IconDataUrl(byte[]? ico) =>
+        ico != null && IconBuilder.LargestPng(ico) is { } png ? "data:image/png;base64," + Convert.ToBase64String(png) : null;
+
+    /// <summary>Lo que la interfaz muestra del .checkpoint abierto (null si no hay).</summary>
+    private object? CheckpointInfo() => _cp == null ? null : new
+    {
+        hasPassword = _cp.HasPassword, versions = _cp.Data.History.Count, covers = _cp.Data.Covers.Count, meta = _cp.Data.Meta,
+        icon = IconDataUrl(EffectiveIcon())
+    };
 
     private static string NewLineName(GameDocument d) => d.Layout.NewLine == "\n" ? "LF" : "CRLF";
 
@@ -376,7 +584,8 @@ public sealed class Bridge
 
     private void ApplyMarkdownDefaults(GameDocument doc)
     {
-        if (doc.Layout.SourceKind != FileKind.Md) doc.Markdown = _s.Markdown;
+        // Una lista de .checkpoint lleva sus propias opciones de .md; las de Ajustes valen para las que vienen de .txt
+        if (doc.ListSettings == null && doc.Layout.SourceKind != FileKind.Md) doc.Markdown = _s.Markdown;
     }
 
     private void ApplySettings(JsonElement a)
@@ -395,6 +604,7 @@ public sealed class Bridge
                 case "writeStoreIds": _s.WriteStoreIds = p.Value.GetBoolean(); break;
                 case "backup": _s.Backup = p.Value.GetBoolean(); break;
                 case "onboarded": _s.Onboarded = p.Value.GetBoolean(); break;
+                case "updateCheck": _s.UpdateCheck = p.Value.GetBoolean(); break;
                 case "resume": _s.Resume = p.Value.GetString() is "always" or "never" ? p.Value.GetString()! : "ask"; break;
                 case "markdown": _s.Markdown = p.Value.Deserialize<MarkdownOptions>(Json.Options) ?? _s.Markdown; break;
             }

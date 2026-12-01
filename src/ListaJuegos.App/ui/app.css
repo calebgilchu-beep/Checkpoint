@@ -1022,3 +1022,33 @@ html[data-fx="lite"] .card[aria-current="true"] { box-shadow: 0 0 0 1px var(--ac
 .sgdb-pick__name { font-weight: 600; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sgdb-pick__meta { font-family: var(--font-mono); font-size: 11.5px; color: var(--muted); min-height: 1em; }
 @media (forced-colors: active) { .sgdb-pick { border: 1px solid CanvasText; } .sgdb-pick[aria-pressed="true"] { outline: 3px solid Highlight; } }
+
+/* ── Formato .checkpoint: opciones del archivo, historial, icono propio y su editor ── */
+.appname__mark.has-img { background: none; padding: 0; overflow: hidden; box-shadow: none; }
+.appname__img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.ckset { border: 1px solid var(--line); border-radius: 12px; padding: var(--s-3) var(--s-4) var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; margin: 0; }
+.ckset > legend { padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ckicon { display: flex; gap: var(--s-4); align-items: center; }
+.ckicon__prev { width: 72px; height: 72px; border-radius: 14px; background: var(--raised); display: grid; place-items: center; flex: none; overflow: hidden; border: 1px solid var(--line); }
+.ckicon__prev img { width: 100%; height: 100%; object-fit: contain; }
+.ckicon__prev img.dim { width: 44px; height: 44px; opacity: .55; }
+.ckicon__side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ckicon__btns, .row-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.iconedit { display: flex; gap: var(--s-5); flex-wrap: wrap; }
+.iconedit__view { flex: none; max-width: 100%; }
+.iconedit__stage { width: 288px; height: 288px; max-width: 100%; border-radius: 12px; border: 1px solid var(--line); cursor: grab; touch-action: none; display: block;
+  background: repeating-conic-gradient(var(--raised) 0% 25%, var(--card) 0% 50%) 0 0 / 16px 16px; }
+.iconedit__stage:active { cursor: grabbing; }
+.iconedit__side { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: var(--s-3); }
+.iconedit__smalls { display: flex; gap: var(--s-3); align-items: flex-end; }
+.iconedit__small { background: repeating-conic-gradient(var(--raised) 0% 25%, var(--card) 0% 50%) 0 0 / 8px 8px; border-radius: 3px; }
+.hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }
+.hist__row { display: flex; align-items: center; gap: var(--s-3); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); flex-wrap: wrap; }
+.hist__what { flex: 1; display: flex; flex-direction: column; min-width: 150px; }
+.hist__acts { display: flex; gap: 4px; }
+#dlgPwd .dlg__foot .btn, #dlgCk .dlg__foot .btn, #dlgIcon .dlg__foot .btn { min-height: 44px; }
+.iconedit__side .seg { display: flex; gap: var(--s-5); padding: 10px 14px; }
+/* ── Actualizador ── */
+#dlgUpdate .dlg__foot .btn { min-height: 44px; }
+#updBar { width: 100%; height: 10px; accent-color: var(--accent); }
+.upd__notes { white-space: pre-wrap; font: inherit; font-size: 13px; max-height: 180px; overflow: auto; margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); }

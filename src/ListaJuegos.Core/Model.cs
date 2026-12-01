@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace ListaJuegos.Core;
 
-public enum FileKind { Txt, Md }
+public enum FileKind { Txt, Md, Checkpoint }
 
 public enum BlockType { Category, Divider }
 
@@ -34,6 +34,25 @@ public sealed class GameDocument
     public List<Section> Sections { get; set; } = new();
     public TextLayout Layout { get; set; } = new();
     public MarkdownOptions Markdown { get; set; } = new();
+    /// <summary>Ajustes propios de la lista (solo los lleva el formato .checkpoint; null = lista que viene de .txt o .md).</summary>
+    public ListSettings? ListSettings { get; set; }
+}
+
+/// <summary>Ajustes de una lista guardados dentro del .checkpoint: viajan con el archivo y no tocan los ajustes globales.</summary>
+public sealed class ListSettings
+{
+    /// <summary>«grid» o «list»; null = la vista de los ajustes del usuario.</summary>
+    public string? View { get; set; }
+    /// <summary>La lista tiene icono propio (el .ico va dentro del archivo, no en este JSON).</summary>
+    public bool HasIcon { get; set; }
+    /// <summary>Sube cada vez que se cambia el icono, para que la interfaz vea que hay algo que guardar.</summary>
+    public int IconRev { get; set; }
+    /// <summary>Guardar dentro del archivo las miniaturas de las portadas.</summary>
+    public bool EmbedCovers { get; set; }
+    /// <summary>Versiones anteriores que se conservan en el archivo (5–50).</summary>
+    public int HistoryMax { get; set; } = 20;
+    /// <summary>Notas privadas de la lista (no salen en el .txt ni en el .md).</summary>
+    public string? Notes { get; set; }
 }
 
 /// <summary>Detalles del archivo original que se respetan al guardar.</summary>

@@ -169,7 +169,7 @@ public partial class MainWindow : Window
             var file = e.AdditionalObjects?.OfType<CoreWebView2File>()
                 .Select(f => f.Path)
                 .FirstOrDefault(p => p.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
-                                     || p.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase));
+                                     || p.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".checkpoint", StringComparison.OrdinalIgnoreCase));
             if (file != null) PostEvent("fileDropped", new { path = file });
             return;
         }

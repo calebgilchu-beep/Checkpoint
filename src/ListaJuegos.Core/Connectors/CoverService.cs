@@ -148,6 +148,66 @@ public sealed class CoverService
         await SaveIndexAsync();
     }
 
+    // ───────────────────────────── portadas dentro de un .checkpoint ─────────────────────────────
+
+    private const int MaxEmbedOriginal = 300 * 1024, MaxEmbedImport = 2 * 1024 * 1024;
+
+    /// <summary>Bytes de una portada para incrustarla en un .checkpoint: la miniatura (covers/thumbs) si existe y, si no,
+    /// el original cuando es pequeño. <paramref name="file"/> es solo el nombre de archivo de la caché.</summary>
+    public (string ext, byte[] bytes)? ReadForEmbedding(string file)
+    {
+        if (string.IsNullOrEmpty(file) || Path.GetFileName(file) != file) return null;
+        var src = Path.Combine(_dir, file);
+        try
+        {
+            if (!File.Exists(src)) return null;
+            var stem = Path.GetFileNameWithoutExtension(file);
+            foreach (var ext in new[] { ".jpg", ".png" })
+            {
+                var t = Path.Combine(_dir, "thumbs", stem + ".w360" + ext);
+                if (File.Exists(t) && new FileInfo(t).Length is > 0 and <= MaxEmbedImport) return (ext, File.ReadAllBytes(t));
+            }
+            var o = Path.GetExtension(file).ToLowerInvariant();
+            if (o is ".jpg" or ".jpeg" or ".png" or ".webp" && new FileInfo(src).Length <= MaxEmbedOriginal) return (o == ".jpeg" ? ".jpg" : o, File.ReadAllBytes(src));
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
+    }
+
+    /// <summary>Archivo de caché de una clave de portada (sgdb:ID, steam:ID, xbox:ID, t:título) si ya hay imagen.</summary>
+    public string? CachedFile(string key) =>
+        _index.TryGetValue(key, out var hit) && hit.File != null && File.Exists(Path.Combine(_dir, hit.File)) ? hit.File : null;
+
+    /// <summary>Mete en la caché las portadas de un .checkpoint sin pisar las que ya hay. Devuelve cuántas se añadieron.</summary>
+    public async Task<int> ImportEmbeddedAsync(IEnumerable<(string key, string ext, byte[] bytes)> covers)
+    {
+        var added = 0;
+        foreach (var (key, ext, bytes) in covers)
+        {
+            if (key.Length is 0 or > 300 || !IsImage(ext, bytes) || CachedFile(key) != null) continue;
+            var name = "ck_" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16].ToLowerInvariant() + ext;
+            try
+            {
+                var path = Path.Combine(_dir, name);
+                if (!File.Exists(path)) await File.WriteAllBytesAsync(path, bytes);
+            }
+            catch (IOException) { continue; }
+            _index[key] = new IndexItem { File = name, Checked = DateTime.UtcNow, Sgdb = false };
+            added++;
+        }
+        if (added > 0) await SaveIndexAsync();
+        return added;
+    }
+
+    private static bool IsImage(string ext, byte[] b) => b.Length is >= 1024 and <= MaxEmbedImport && ext switch
+    {
+        ".jpg" => b[0] == 0xFF && b[1] == 0xD8,
+        ".png" => b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47,
+        ".webp" => b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P',
+        _ => false
+    };
+
     /// <summary>appid de Steam deducido para ese título (si se buscó antes).</summary>
     public string? KnownAppId(string title) =>
         _index.TryGetValue("t:" + TitleMatch.Key(title), out var i) ? i.AppId : null;

@@ -42,7 +42,7 @@ const Host = (() => {
 
 // Modo de prueba en un navegador normal (?mock=1): datos de ejemplo, sin disco ni red.
 const Mock = {
-  settings: { theme: 'system', view: 'grid', covers: false, updateDate: true, writeStoreIds: true, backup: true, hasSteamKey: false, hasXblKey: false, hasRaKey: false, raUser: '', steamId: '', onboarded: true, resume: 'ask',
+  settings: { theme: 'system', view: 'grid', covers: false, updateDate: true, writeStoreIds: true, backup: true, hasSteamKey: false, hasXblKey: false, hasRaKey: false, raUser: '', steamId: '', onboarded: true, resume: 'ask', updateCheck: true,
     markdown: { frontMatter: true, emojis: true, counts: true, summaryTable: true, taskList: true, storeLinks: true, covers: false, collapsible: false, rules: true } },
   async call(cmd, a) {
     const get = async f => (await fetch(f)).text();
@@ -63,7 +63,25 @@ const Mock = {
       case 'file.serialize': return { text: await get(a.kind === 'md' ? 'mock/sample.md' : 'mock/sample.txt') };
       case 'file.new': return { doc: { header: `Lista de los juegos que me he pasado (Actualizado el ${today()})`, hasHeader: true, sections: [{ name: 'Completados', implicit: true, blocks: [] }, { name: 'Inconclusos', blocks: [] }, { name: 'Por jugar', blocks: [] }], layout: {}, markdown: {} } };
       case 'settings.set': Object.assign(Mock.settings, a); try { localStorage.setItem('lj.mock.settings', JSON.stringify(Mock.settings)); } catch { } return Mock.settings;
-      case 'file.save': return { doc: a.doc, path: 'C:\\prueba\\lista.' + (a.as || 'txt'), kind: a.as || 'txt', encoding: 'utf-8', newLine: 'CRLF' };
+      case 'file.save': {
+        const ck = (a.as || '').toString() === 'checkpoint' || /\.checkpoint$/i.test(a.path || '');
+        if (ck) a.doc.listSettings = { ...(a.doc.listSettings || {}), historyMax: a.doc.listSettings?.historyMax || 20 };
+        return { doc: a.doc, path: 'C:\\prueba\\lista.' + (a.as || 'txt'), kind: a.as || 'txt', encoding: 'utf-8', newLine: 'CRLF',
+          checkpoint: ck ? { hasPassword: !!a.password || (!a.removePassword && !!Mock.ckPwd), versions: 2, covers: 0, icon: Mock.ckIcon || null } : null };
+      }
+      case 'checkpoint.icon.set': Mock.ckIcon = a.clear ? null : a.pngs[a.pngs.length - 1]; return { icon: Mock.ckIcon };
+      case 'checkpoint.icon.export': return { path: 'C:\\prueba\\Icono.ico' };
+      case 'checkpoint.history': return { versions: [{ id: 'a', ts: new Date().toISOString(), games: 39 }, { id: 'b', ts: new Date(Date.now() - 86400000).toISOString(), games: 37 }] };
+      case 'checkpoint.restore': return { doc: a.doc, ts: new Date().toISOString() };
+      case 'checkpoint.peek': return { encrypted: true };
+      case 'update.check': {
+        const qs = new URLSearchParams(location.search);
+        if (!qs.get('update') && !a.manual) return { available: false, skipped: true };
+        if (!qs.get('update')) return { available: false, current: '1.4.0' };
+        return { available: true, version: '1.5.0', current: '1.4.0', mode: qs.get('update'), size: 66000000, page: 'https://github.com/calebgilchu-beep/Checkpoint/releases', notes: '- Novedad de prueba\n- Otra novedad' };
+      }
+      case 'update.skip': return null;
+      case 'update.apply': { for (let i = 1; i <= 10; i++) { await new Promise(r => setTimeout(r, 120)); Host.emit('updateProgress', { done: i * 6600000, total: 66000000 }); } return { restarting: true }; }
       case 'suggest.category': return { name: null };
       case 'secrets.set': if (a.clear) Object.assign(Mock.settings, { hasSteamKey: false, hasXblKey: false, hasSgdbKey: false, hasRaKey: false });
         else { if (a.raUser != null) Mock.settings.raUser = a.raUser; if (a.raKey) Mock.settings.hasRaKey = true; } return Mock.settings;
@@ -294,7 +312,8 @@ const S = {
   settings: {}, recent: [], sagas: [],
   sec: 0, selected: null, query: '', platform: '', textMode: false, textKind: 'txt', textEditing: false,
   undo: [], redo: [], saved: null, collapsed: new Set(),
-  covers: new Map(), coverReq: new Set(), suggestion: null
+  covers: new Map(), coverReq: new Set(), suggestion: null,
+  ck: null   // datos del .checkpoint abierto: { hasPassword, versions, covers, icon, meta }
 };
 const snapshot = () => JSON.stringify(S.doc);
 const isDirty = () => S.doc != null && snapshot() !== S.saved;
@@ -371,7 +390,8 @@ function renderFileInfo() {
   $('#fileInfo').title = S.path || '';
   if (isDirty()) name.append(h('span', { class: 'dirty-dot', title: 'Cambios sin guardar' }), h('span', { class: 'sr-only', text: ' (cambios sin guardar)' }));
   $('#fileInfo').textContent = S.doc ? (S.path ? S.path.replace(/[\\/][^\\/]*$/, '') : tr('Todavía sin guardar')) : tr('Sin archivo abierto');
-  $('#statusRight').textContent = S.doc ? `${tr(S.kind === 'md' ? 'Markdown (.md)' : 'Texto (.txt)')} · ${S.encoding.toUpperCase()} · ${S.newLine}` : '';
+  $('#statusRight').textContent = !S.doc ? '' : S.kind === 'checkpoint' ? ckStatusText() : `${tr(S.kind === 'md' ? 'Markdown (.md)' : 'Texto (.txt)')} · ${S.encoding.toUpperCase()} · ${S.newLine}`;
+  renderAppMark();
 }
 
 function render() {
@@ -483,7 +503,7 @@ function renderList() {
   const main = $('#main');
   const s = curSection();
   const q = S.query.trim();
-  const view = S.settings.view === 'list' ? 'list' : 'grid';
+  const view = viewMode();
   main.setAttribute('role', 'tabpanel');
   main.setAttribute('aria-labelledby', `tab-${S.sec}`);
   const frag = document.createDocumentFragment();
@@ -547,7 +567,13 @@ function renderList() {
   if (q) $('#statusLeft').textContent = tr(`${plural(shown, 'resultado', 'resultados')} para «${q}»`);
 }
 
-function setView(v) { S.settings.view = v; Host.call('settings.set', { view: v }); renderList(); restoreFocusToSelected(); }
+// La vista de una lista .checkpoint (si eligió una propia) manda sobre la de Ajustes
+function viewMode() { const v = S.doc?.listSettings?.view || S.settings.view; return v === 'list' ? 'list' : 'grid'; }
+function setView(v) {
+  if (S.doc?.listSettings?.view) mutate('vista', () => { S.doc.listSettings.view = v; });
+  else { S.settings.view = v; Host.call('settings.set', { view: v }); renderList(); }
+  restoreFocusToSelected();
+}
 
 function dividerEl(sec, b, bi) {
   return h('div', { class: 'divider-note' },
@@ -710,7 +736,7 @@ function updateItem(id) {
   renderTtbStatus();
   const li = document.querySelector(`li[data-id="${id}"]`);
   if (!li) return;
-  const view = S.settings.view === 'list' ? 'list' : 'grid';
+  const view = viewMode();
   li.replaceChildren(itemEl(x.e, x.b, x.s, view), moreBtn(x.e));
 }
 
@@ -737,8 +763,8 @@ function itemKey(ev, id) {
   switch (ev.key) {
     case 'ArrowRight': go(i + 1); break;
     case 'ArrowLeft': go(i - 1); break;
-    case 'ArrowDown': go(S.settings.view === 'list' ? i + 1 : vertical(1)); break;
-    case 'ArrowUp': go(S.settings.view === 'list' ? i - 1 : vertical(-1)); break;
+    case 'ArrowDown': go(viewMode() === 'list' ? i + 1 : vertical(1)); break;
+    case 'ArrowUp': go(viewMode() === 'list' ? i - 1 : vertical(-1)); break;
     case 'Home': go(0); break;
     case 'End': go(items.length - 1); break;
     case 'Enter': ev.preventDefault(); focusDetailTitle(); break;
@@ -1336,7 +1362,7 @@ async function applyText() {
 function toggleText() {
   if (!S.doc) return;
   S.textMode = !S.textMode; S.textEditing = false; S.statsMode = false;
-  if (S.textMode) S.textKind = S.kind;
+  if (S.textMode) S.textKind = S.kind === 'md' ? 'md' : 'txt';
   $('#btnText').setAttribute('aria-pressed', String(S.textMode));
   render();
 }
@@ -1350,19 +1376,21 @@ function renderStart() {
   main.className = 'listpane start dropzone';
   main.replaceChildren(h('div', { class: 'start__inner' },
     h('h1', null, 'Tus juegos, en tu propio archivo.'),
-    h('p', { class: 'lead' }, 'Abre tu lista en .txt o .md o empieza una nueva. Lo que guardes seguirá siendo texto que puedes leer en cualquier sitio.'),
+    h('p', { class: 'lead' }, 'Abre tu lista en .txt, .md o .checkpoint o empieza una nueva. Lo que guardes seguirá siendo texto que puedes leer en cualquier sitio.'),
     h('div', { class: 'start__actions' },
-      h('button', { class: 'bigcard', onclick: openFile }, h('span', { class: 'appname__mark' }, icon('folder-open', 'i i--lg')), h('b', null, 'Abrir una lista'), h('span', null, 'Un .txt o .md que ya tengas. También puedes arrastrarlo aquí.')),
+      h('button', { class: 'bigcard', onclick: openFile }, h('span', { class: 'appname__mark' }, icon('folder-open', 'i i--lg')), h('b', null, 'Abrir una lista'), h('span', null, 'Un .txt, .md o .checkpoint que ya tengas. También puedes arrastrarlo aquí.')),
       h('button', { class: 'bigcard', onclick: newFile }, h('span', { class: 'appname__mark' }, icon('file-plus', 'i i--lg')), h('b', null, 'Crear una lista nueva'), h('span', null, 'Con las secciones Completados, Inconclusos y Por jugar.'))),
     S.recent.length ? h('div', null,
       h('h2', { style: 'font-size:18px;margin-bottom:8px' }, 'Abiertos hace poco'),
       h('ul', { class: 'recent' }, ...S.recent.map(r => h('li', null, h('button', { onclick: () => openFile(r.path) },
-        h('img', { class: 'brand', src: /\.md$/i.test(r.path) ? 'icons/markdown.svg' : 'icons/text.svg', alt: '' }),
+        h('img', { class: 'brand', src: fileIcon(r.path), alt: '' }),
         h('span', null, h('b', { style: 'font-weight:500' }, r.path.split(/[\\/]/).pop()), h('span', { class: 'path' }, r.path))))))) : null));
 }
 
 // ───────────────────────────── Archivos ─────────────────────────────
 function loadFile(f) {
+  if (f.needPassword) { askPassword(f.path).then(r => { if (r) loadFile(r); }); return; }
+  S.ck = f.checkpoint || null;
   S.doc = f.doc; S.path = f.path || null; S.kind = f.kind || 'txt'; S.encoding = f.encoding || 'utf-8'; S.newLine = f.newLine || 'CRLF';
   S.sec = 0; S.undo = []; S.redo = []; S.saved = snapshot(); S.textMode = false; S.statsMode = false; S.detailOpen = false; S.query = ''; $('#q').value = ''; S.platform = '';
   S.selected = sections()[0]?.blocks.flatMap(b => b.entries || [])[0]?.id || null;
@@ -1404,14 +1432,23 @@ async function openFile(path) {
     if (r) loadFile(r);
   } catch (err) { toast(`No se pudo abrir: ${err.message}`); }
 }
-async function save(as) {
+async function save(as, extra = {}) {
   if (!S.doc) return false;
   try {
     if (editBefore != null) endEdit('editar');
-    const r = await Host.call('file.save', { doc: S.doc, path: as ? null : S.path, as: as || null });
+    if (as === 'checkpoint') {
+      // Guardar como .checkpoint: antes se eligen contraseña, portadas, versiones e icono
+      const o = await openCkOptions({ first: true });
+      if (!o) return false;
+      await ckApply(o);
+      extra = { ...extra, pwd: o.pwd };
+    }
+    const r = await Host.call('file.save', { doc: S.doc, path: as ? null : S.path, as: as || null, ...(as === 'checkpoint' || S.kind === 'checkpoint' ? ckSaveArgs(extra) : {}) });
     if (!r) return false;
+    if (r.doc.listSettings) { S.doc.listSettings = r.doc.listSettings; S.doc.markdown = r.doc.markdown; }
     const before = snapshot();
     S.doc.header = r.doc.header; S.doc.layout = r.doc.layout;
+    S.ck = r.checkpoint || null;
     S.path = r.path; S.kind = r.kind; S.encoding = r.encoding; S.newLine = r.newLine || S.newLine;
     if (before !== snapshot()) S.undo.push({ doc: before, sel: S.selected, sec: S.sec, label: 'fecha de actualización' });
     S.saved = snapshot();
@@ -1601,6 +1638,8 @@ function openSettings() {
         finally { b.disabled = false; }
       } }, icon('refresh-cw', 'i i--sm'), 'Volver a buscar')) : null,
 
+    ...updateSettings(st, setS, sw),
+
     h('h3', { class: 'sub' }, 'Al abrir la app'),
     h('div', { class: 'setting' }, h('div', null, h('label', { for: 'sResume', style: 'font-weight:500' }, 'Última lista abierta'), h('small', null, 'Qué hacer al abrir Checkpoint sin indicar un archivo.')),
       h('select', { id: 'sResume', class: 'select', onchange: ev => setS({ resume: ev.target.value }) },
@@ -1635,7 +1674,7 @@ function openSettings() {
 function openHelp() {
   const dlg = $('#dlgHelp');
   const keys = [
-    ['Ctrl+N', 'Lista nueva'], ['Ctrl+O', 'Abrir'], ['Ctrl+S', 'Guardar'], ['Ctrl+Mayús+S', 'Guardar como (.txt o .md)'],
+    ['Ctrl+N', 'Lista nueva'], ['Ctrl+O', 'Abrir'], ['Ctrl+S', 'Guardar'], ['Ctrl+Mayús+S', 'Guardar como (.txt, .md o .checkpoint)'],
     ['Ctrl+Z / Ctrl+Y', 'Deshacer / rehacer'], ['Ctrl+F', 'Buscar en todas las secciones'], ['Ctrl+Tab', 'Sección siguiente'],
     ['Insert', 'Añadir juego'], ['Intro o F2', 'Editar el juego seleccionado'], ['Supr', 'Eliminar el juego seleccionado'],
     ['Alt+↑ / Alt+↓', 'Subir o bajar el juego'], ['Ctrl+Intro', 'Marcar como completado'], ['Ctrl+J', '¿Qué juego ahora?'], ['Ctrl+E', 'Estadísticas y resumen del año'], ['Flechas', 'Moverse por los juegos'], ['Clic derecho o Mayús+F10', 'Menú rápido del juego'],
@@ -1697,9 +1736,10 @@ async function reloadFromDisk(auto) {
   const scroll = main.scrollTop;
   let r;
   try { r = await Host.call('file.open', { path: S.path }); } catch (err) { toast(`No se pudo recargar: ${err.message}`); return; }
-  if (!r) return;
+  if (!r || r.needPassword) return;
   editBefore = null;
   const before = snapshot();
+  S.ck = r.checkpoint || null;
   S.doc = r.doc; S.kind = r.kind || S.kind; S.encoding = r.encoding || S.encoding; S.newLine = r.newLine || S.newLine;
   if (r.recent) S.recent = r.recent;
   S.undo.push({ doc: before, sel: null, sec: S.sec, label: 'recargar desde disco' });
@@ -2142,7 +2182,7 @@ function openWelcome(step = 0) {
   const bodies = [
     () => [
       h('p', { class: 'welcome__hero' }, h('span', { class: 'appname__mark' }, icon('gamepad-2', 'i i--lg'))),
-      h('p', { class: 'lead', id: 'welcomeLead' }, 'Checkpoint guarda tu lista de juegos en un .txt o un .md que es tuyo y se puede leer en cualquier sitio. En unos pasos eliges cómo se ve y, si quieres, conectas tus cuentas. Todo se puede cambiar luego en Ajustes.'),
+      h('p', { class: 'lead', id: 'welcomeLead' }, 'Checkpoint guarda tu lista de juegos en un .txt, un .md o un .checkpoint que es tuyo y se puede leer en cualquier sitio. En unos pasos eliges cómo se ve y, si quieres, conectas tus cuentas. Todo se puede cambiar luego en Ajustes.'),
       h('div', { class: 'field' }, h('label', { for: 'wLang' }, 'Idioma'),
         h('select', { id: 'wLang', class: 'select', onchange: async ev => { await setS({ language: ev.target.value }); setLanguage(ev.target.value); openWelcome(0); $('#wLang')?.focus(); } },
           h('option', { value: 'system', selected: (st.language || 'system') === 'system' }, `${tr('Sistema')} (${I18N.systemName})`),
@@ -2171,7 +2211,7 @@ function openWelcome(step = 0) {
     () => [
       h('p', { class: 'lead' }, '¿Con qué lista empiezas?'),
       h('div', { class: 'start__actions' },
-        h('button', { class: 'bigcard', onclick: () => { finishWelcome(); openFile(); } }, h('span', { class: 'appname__mark' }, icon('folder-open', 'i i--lg')), h('b', null, 'Abrir una lista'), h('span', null, 'Un .txt o .md que ya tengas.')),
+        h('button', { class: 'bigcard', onclick: () => { finishWelcome(); openFile(); } }, h('span', { class: 'appname__mark' }, icon('folder-open', 'i i--lg')), h('b', null, 'Abrir una lista'), h('span', null, 'Un .txt, .md o .checkpoint que ya tengas.')),
         h('button', { class: 'bigcard', onclick: () => { finishWelcome(); newFile(); } }, h('span', { class: 'appname__mark' }, icon('file-plus', 'i i--lg')), h('b', null, 'Crear una lista nueva'), h('span', null, 'Con Completados, Inconclusos y Por jugar.'))),
       h('fieldset', { class: 'next-filter' }, h('legend', null, 'Al volver a abrir la app'),
         h('div', { class: 'options options--choice' },
@@ -2220,7 +2260,7 @@ function askResume(path) {
     h('div', { class: 'dlg__head' }, h('h2', { id: 'resumeTitle' }, '¿Continuar donde lo dejaste?')),
     h('div', { class: 'dlg__body' },
       h('p', { class: 'lead', id: 'resumeText' }, tr(`La última lista que abriste es «${name}».`)),
-      h('p', { class: 'resume__path', title: path }, h('img', { class: 'brand', src: /\.md$/i.test(path) ? 'icons/markdown.svg' : 'icons/text.svg', alt: '' }), h('span', { text: path })),
+      h('p', { class: 'resume__path', title: path }, h('img', { class: 'brand', src: fileIcon(path), alt: '' }), h('span', { text: path })),
       h('label', { class: 'inline', for: 'resumeNever', style: 'cursor:pointer' }, cb, 'No volver a preguntar')),
     h('div', { class: 'dlg__foot' },
       h('button', { class: 'btn btn--secondary', value: 'no' }, 'Ahora no'),
@@ -2801,6 +2841,8 @@ document.addEventListener('drop', ev => {
   Host.dropFiles(ev.dataTransfer.files);
 });
 Host.on('fileDropped', d => openFile(d.path));
+// Portadas que venían dentro de un .checkpoint: ya están en la caché, se piden otra vez
+Host.on('coversImported', () => { S.coverReq.clear(); queueCovers(true); });
 Host.on('saveAndClose', async () => { if (await save()) Host.call('app.quit'); });
 Host.on('zoomChanged', d => announce(`Zoom ${Math.round(d.factor * 100)}%`));
 
@@ -2986,16 +3028,19 @@ async function init() {
   $('#btnSettings').onclick = openSettings;
   $('#btnHelp').onclick = openHelp;
   $('#btnFull').onclick = () => toggleFullScreen();
-  wireMenu('#btnSaveAs', '#saveAsMenu');
-  $('#saveAsMenu').addEventListener('click', ev => { const b = ev.target.closest('[data-saveas]'); if (b) save(b.dataset.saveas); });
+  wireMenu('#btnSaveAs', '#saveAsMenu', list => { list.querySelector('[data-ck="history"]').hidden = S.kind !== 'checkpoint'; });
+  $('#saveAsMenu').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-saveas]'); if (b) save(b.dataset.saveas);
+    const c = ev.target.closest('[data-ck]'); if (c) ckAction(c.dataset.ck);
+  });
   wireMenu('#btnRecent', '#recentMenu', list => {
     list.replaceChildren(...(S.recent.length ? S.recent.map(r => h('button', { role: 'menuitem', onclick: () => openFile(r.path) },
-      h('img', { class: 'brand', src: /\.md$/i.test(r.path) ? 'icons/markdown.svg' : 'icons/text.svg', alt: '' }),
+      h('img', { class: 'brand', src: fileIcon(r.path), alt: '' }),
       h('span', { style: 'min-width:0' }, r.path.split(/[\\/]/).pop(), h('span', { class: 'path' }, r.path)))) : [h('button', { role: 'menuitem', disabled: true }, 'Nada reciente')]));
   });
   wireMenu('#btnSectionMenu', '#sectionMenu');
   $('#sectionMenu').addEventListener('click', ev => { const b = ev.target.closest('[data-sec]'); if (b) sectionAction(b.dataset.sec); });
-  ['#dlgImport', '#dlgSettings', '#dlgHelp', '#dlgNext', '#dlgSgdb'].forEach(s => closeOnBackdrop($(s)));
+  ['#dlgImport', '#dlgSettings', '#dlgHelp', '#dlgNext', '#dlgSgdb', '#dlgHist'].forEach(s => closeOnBackdrop($(s)));
   $('#dlgWelcome').addEventListener('close', onWelcomeClosed);
   $('#dlgNext').addEventListener('close', () => { if (!document.activeElement || document.activeElement === document.body) ($('#btnNext') || $('#main')).focus(); });
   $('#dlgImport').addEventListener('close', () => { $('#statusLeft').textContent = ''; render(); restoreFocusToSelected(); });
@@ -3034,5 +3079,8 @@ async function init() {
   // Un mando ya conectado antes de abrir la app aparece al pulsar cualquier botón (gamepadconnected)
   if ([...(navigator.getGamepads?.() || [])].some(p => p && p.connected)) Pad.start();
   dirtyChanged();
+  initUpdate();
+  // Buscar una versión nueva sin molestar: un aviso, a los pocos segundos de abrir
+  setTimeout(() => { if (!document.querySelector('dialog[open]')) autoCheckUpdate(); }, 4000);
 }
 init();

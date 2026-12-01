@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ListaJuegos.Core.Container;
 using ListaJuegos.Core.Parsing;
 
 namespace ListaJuegos.Core;
@@ -24,14 +25,35 @@ public static class DocumentService
     static DocumentService() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
     public static FileKind KindFromPath(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".mdown" ? FileKind.Md : FileKind.Txt;
+        Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".md" or ".markdown" or ".mdown" => FileKind.Md,
+            CheckpointFile.Extension => FileKind.Checkpoint,
+            _ => FileKind.Txt
+        };
 
+    /// <summary>Nombre corto del tipo de archivo que usa la interfaz: txt, md o checkpoint.</summary>
+    public static string KindName(FileKind kind) => kind switch { FileKind.Md => "md", FileKind.Checkpoint => "checkpoint", _ => "txt" };
+
+    public static FileKind KindFromName(string? name) => name switch { "md" => FileKind.Md, "checkpoint" => FileKind.Checkpoint, _ => FileKind.Txt };
+
+    /// <summary>Texto → documento. El .checkpoint no es texto: aquí se trata como .txt (la vista de texto solo enseña txt y md).</summary>
     public static GameDocument Parse(string text, FileKind kind) =>
         kind == FileKind.Md ? MdFormat.Parse(text) : TxtFormat.Parse(text);
 
-    public static GameDocument Load(string path)
+    /// <summary>Abre una lista. Un .checkpoint cifrado necesita <paramref name="password"/> (si no, <see cref="CheckpointException"/>).</summary>
+    public static GameDocument Load(string path, string? password = null) => LoadAny(path, password, out _);
+
+    /// <summary>Como <see cref="Load"/>, y si es un .checkpoint devuelve también su sesión (versiones, portadas, contraseña).</summary>
+    public static GameDocument LoadAny(string path, string? password, out CheckpointSession? session)
     {
         var bytes = File.ReadAllBytes(path);
+        if (CheckpointFile.IsCheckpoint(bytes))
+        {
+            session = CheckpointSession.Open(bytes, password);
+            return session.Data.Doc;
+        }
+        session = null;
         var (text, enc, bom) = Decode(bytes);
         var doc = Parse(text, KindFromPath(path));
         doc.Layout.EncodingName = enc;
@@ -42,13 +64,30 @@ public static class DocumentService
     public static string Serialize(GameDocument doc, FileKind kind) =>
         kind == FileKind.Md ? MdFormat.Write(doc) : TxtFormat.Write(doc);
 
-    /// <summary>Guarda de forma segura (archivo temporal + reemplazo) y opcionalmente deja una copia .bak.</summary>
+    /// <summary>Guarda de forma segura (archivo temporal + reemplazo) y opcionalmente deja una copia .bak.
+    /// En un .checkpoint nuevo se guarda sin contraseña; para conservar versiones y contraseña usa <see cref="SaveCheckpoint"/>.</summary>
     public static SaveResult Save(GameDocument doc, string path, bool backup)
     {
         var kind = KindFromPath(path);
+        if (kind == FileKind.Checkpoint) return SaveCheckpoint(CheckpointSession.New(doc), doc, path, backup, null);
         var text = Serialize(doc, kind);
         var (bytes, encName, upgraded) = Encode(text, doc.Layout);
+        WriteAtomic(path, bytes, backup);
+        if (upgraded) { doc.Layout.EncodingName = encName; doc.Layout.Bom = false; }
+        return new SaveResult(path, encName, upgraded);
+    }
 
+    /// <summary>Guarda un .checkpoint con su sesión: añade la versión anterior al historial y cifra si hay contraseña.</summary>
+    public static SaveResult SaveCheckpoint(CheckpointSession session, GameDocument doc, string path, bool backup, string? appVersion)
+    {
+        var bytes = session.Build(doc, DateTime.Now, appVersion);
+        WriteAtomic(path, bytes, backup);
+        session.Commit(doc);
+        return new SaveResult(path, "utf-8", false);
+    }
+
+    private static void WriteAtomic(string path, byte[] bytes, bool backup)
+    {
         var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(dir);
         if (backup && File.Exists(path)) File.Copy(path, path + ".bak", overwrite: true);
@@ -56,8 +95,6 @@ public static class DocumentService
         File.WriteAllBytes(tmp, bytes);
         if (File.Exists(path)) File.Replace(tmp, path, null, ignoreMetadataErrors: true);
         else File.Move(tmp, path);
-        if (upgraded) { doc.Layout.EncodingName = encName; doc.Layout.Bom = false; }
-        return new SaveResult(path, encName, upgraded);
     }
 
     public static GameDocument NewTemplate(DateTime today)

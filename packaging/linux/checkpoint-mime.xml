@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-checkpoint">
+    <comment>Checkpoint game list</comment>
+    <comment xml:lang="es">Lista de juegos de Checkpoint</comment>
+    <comment xml:lang="pt">Lista de jogos do Checkpoint</comment>
+    <icon name="checkpoint"/>
+    <magic priority="60"><match type="string" offset="0" value="CKPT"/></magic>
+    <glob pattern="*.checkpoint"/>
+  </mime-type>
+</mime-info>

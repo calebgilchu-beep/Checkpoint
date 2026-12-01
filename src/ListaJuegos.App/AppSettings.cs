@@ -32,6 +32,11 @@ public sealed class AppSettings
     public bool Onboarded { get; set; }
     /// <summary>Al abrir sin archivo: «ask» pregunta si continuar con la última lista, «always» la abre, «never» empieza en el inicio.</summary>
     public string Resume { get; set; } = "ask";
+    /// <summary>Buscar actualizaciones en GitHub al abrir la app (como mucho cada 6 horas).</summary>
+    public bool UpdateCheck { get; set; } = true;
+    /// <summary>Versión que la persona ha elegido omitir.</summary>
+    public string? SkipVersion { get; set; }
+    public DateTime? LastUpdateCheck { get; set; }
     public string? IgdbSecretProtected { get; set; }
     public List<string> Recent { get; set; } = new();
     public MarkdownOptions Markdown { get; set; } = new();
@@ -143,7 +148,7 @@ public sealed class AppSettings
     {
         theme = Theme, language = Language, view = View, effects = Effects, covers = Covers, coversAsked = CoversAsked, updateDate = UpdateDate, writeStoreIds = WriteStoreIds,
         backup = Backup, steamId = SteamId, hasSteamKey = SteamKeyProtected != null, hasXblKey = XblKeyProtected != null, hasSgdbKey = SgdbKeyProtected != null,
-        raUser = RaUser, hasRaKey = RaKeyProtected != null, igdbClientId = IgdbClientId, hasIgdbKey = IgdbSecretProtected != null && IgdbClientId.Length > 0, onboarded = Onboarded, resume = Resume, markdown = Markdown
+        raUser = RaUser, hasRaKey = RaKeyProtected != null, igdbClientId = IgdbClientId, hasIgdbKey = IgdbSecretProtected != null && IgdbClientId.Length > 0, onboarded = Onboarded, resume = Resume, updateCheck = UpdateCheck, markdown = Markdown
     };
 
     public object RecentList() => Recent.Where(File.Exists).Select(p => new { path = p }).ToList();

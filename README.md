@@ -1,11 +1,11 @@
 # Checkpoint
 
-App de Windows para crear y editar tus listas de juegos (`.txt` y `.md`) con el mismo formato que
+App de Windows para crear y editar tus listas de juegos (`.txt`, `.md` y el formato propio `.checkpoint`) con el mismo formato que
 `Juegos que me he pasado.txt`, sin tener que acordarte de la sintaxis.
 
 **Para abrirla:** acceso directo «Checkpoint» del Escritorio o del menú Inicio, o
 `publish\Checkpoint.exe`. Es un solo archivo y no necesita instalar nada: usa WebView2, que ya viene
-con Windows 11. También puedes arrastrar un `.txt` o un `.md` al `.exe` o a la ventana.
+con Windows 11. También puedes arrastrar un `.txt`, un `.md` o un `.checkpoint` al `.exe` o a la ventana.
 
 **Una sola ventana:** si Checkpoint ya está abierto, abrir un archivo con él (doble clic, «Abrir con», el acceso
 directo) lo lleva a esa ventana en lugar de abrir otra; si tienes cambios sin guardar, te pregunta antes. Con clic
@@ -91,6 +91,54 @@ principal / completista; en el `.md` aparece como `⌛ ttb: 12h / 35h` y vuelve 
 **Tu archivo se respeta:** las líneas que no tocas se guardan exactamente igual, con los mismos espacios,
 la misma codificación (UTF-8, ANSI…) y los mismos saltos de línea. Abrir y guardar sin cambios deja el
 archivo idéntico byte a byte; está comprobado con tu lista.
+
+## Instalar y actualizar
+
+| Sistema | Portátil | Instalador |
+|---|---|---|
+| Windows | `Checkpoint-X.Y.Z-win-x64.exe` (un solo archivo, sin instalar) | `Checkpoint-Setup-X.Y.Z.exe` |
+| Linux | `Checkpoint-X.Y.Z-x86_64.AppImage` / `-aarch64.AppImage` (`chmod +x` y ejecutar) | `install-checkpoint.sh` |
+
+- **Instalador de Windows** (Inno Setup, es/en/pt): instala por usuario sin administrador (o para todos si lo eliges),
+  comprueba las dependencias y, si falta **Microsoft Edge WebView2 Runtime** (ya viene en Windows 11), descarga e instala el
+  instalador oficial de Microsoft. .NET no hace falta: va incluido. Opcionalmente asocia los `.checkpoint`.
+- **Instalador de Linux:**
+  `curl -fsSL https://github.com/calebgilchu-beep/Checkpoint/releases/latest/download/install-checkpoint.sh | bash`
+  Detecta tu distribución y revisa WebKitGTK 4.1, GTK 3, libnotify, FUSE 2, OpenSSL e ICU; instala con `apt`, `dnf`,
+  `pacman` o `zypper` solo lo que falte (te lo enseña y pide confirmación; `--yes` para no preguntar). Descarga el AppImage de
+  tu arquitectura, comprueba su SHA-256 y lo instala en `~/.local/bin` con su entrada de menú, icono y el tipo `.checkpoint`.
+  Opciones: `--system` (todos los usuarios), `--no-deps`, `--version X.Y.Z`, `--appimage ARCHIVO`, `--uninstall [--purge]`.
+- **Actualizador integrado** (Ajustes › Actualizaciones): consulta la última publicación en GitHub (solo se pide la página
+  pública de la versión; no se envía nada tuyo), descarga el archivo de tu sistema, **comprueba su SHA-256** contra
+  `SHA256SUMS.txt` y se reinicia con la versión nueva, reabriendo tu lista. Busca solo al abrir la app (como mucho cada
+  6 horas, se puede desactivar) y avisa sin instalar nada por su cuenta; «Omitir esta versión» la silencia. Windows
+  sustituye el `.exe` (el viejo se renombra y se borra al arrancar); Linux sustituye el `.AppImage`; una instalación de
+  Windows «para todos» descarga el instalador y pide permiso de administrador; una copia que no se pueda sustituir
+  (por ejemplo, ejecutada desde el código) abre la página de la versión.
+
+## Formato `.checkpoint` (propio)
+
+«Guardar como» › Checkpoint guarda la lista como **JSON comprimido (Brotli) y cifrado (AES-256-GCM)**. Checkpoint lo
+abre de forma nativa en Windows y Linux, y desde él se puede volver a `.txt` o `.md` con «Guardar como» (o con
+`--export` en la consola). Lo que añade respecto a los formatos de texto:
+
+- **Contraseña opcional.** Con contraseña (PBKDF2-SHA256, 600 000 iteraciones) solo se abre con ella; si se pierde, la lista
+  no se puede recuperar. **Sin contraseña el archivo va ofuscado, no protegido**: la clave está dentro del programa y
+  cualquier Checkpoint lo abre.
+- **Historial de versiones.** Cada guardado con cambios deja la versión anterior dentro del archivo (de 5 a 50, por defecto
+  20). Menú «Guardar como» › Historial de versiones: restaurar (se puede deshacer) o exportar una versión a `.txt`/`.md`.
+- **Portadas incrustadas.** Opcional: las miniaturas viajan en el archivo y se ven en otro PC sin internet ni claves
+  (máx. 8 MB).
+- **Icono propio.** Eliges una imagen (png, jpg, webp…) y la recortas o estiras en un editor básico; se guarda como `.ico`
+  (16–256 px) dentro del archivo, sale en la barra superior y se puede exportar para un acceso directo. El Explorador de
+  Windows y los gestores de archivos de Linux no leen iconos de dentro de un archivo, así que el icono del archivo en sí
+  es el de Checkpoint (el instalador asocia la extensión).
+- **Resumen en la cabecera**, visible sin descifrar el contenido si no hay contraseña (nombre, juegos, horas, nota media).
+- **Ajustes de la lista**: vista, opciones de `.md` y notas privadas viajan con el archivo y no tocan tus Ajustes.
+
+Estructura: `"CKPT"` · versión · indicadores · cabecera JSON en claro · nonce · etiqueta GCM · datos cifrados; la cabecera
+va autenticada. En la consola: `--password "<p>"` (o la variable `CHECKPOINT_PASSWORD`, que no queda en el historial) y
+`--export "<destino.txt|.md|.checkpoint>"`.
 
 ## Formato `.md` (Markdown)
 
@@ -200,16 +248,17 @@ Checkpoint.exe --help
   ambiguo o repetido.
 - Es una app de ventana: en PowerShell, para esperar el resultado y leer `$LASTEXITCODE`, encadénala con una tubería,
   por ejemplo `Checkpoint.exe --stats | Out-String`. Los scripts que leen la salida ya esperan.
-- Sin argumentos, o solo con la ruta de un `.txt`/`.md`, se abre la ventana como siempre.
+- Sin argumentos, o solo con la ruta de un `.txt`/`.md`/`.checkpoint`, se abre la ventana como siempre.
+- `--export "<destino>"` convierte la lista entre `.txt`, `.md` y `.checkpoint` según la extensión del destino; con `.checkpoint` cifrado, `--password`.
 
 ## Para desarrolladores
 
 ```
-src/ListaJuegos.Core   formato .txt/.md (TxtFormat, MdFormat, EntryLine), campos {…}, conectores, sagas
+src/ListaJuegos.Core   formato .txt/.md (TxtFormat, MdFormat, EntryLine) y .checkpoint (Container/), campos {…}, conectores, sagas
 src/ListaJuegos.App    ventana WPF + WebView2; la interfaz (ui/) va dentro del .exe y se sirve en https://app.lj/
 src/Checkpoint.Linux   ventana de Linux con Photino (WebKitGTK); comparte Bridge, ajustes y ui/ con la de Windows
 packaging/linux        AppRun, .desktop, icono y build-appimage.sh (lo usa .github/workflows/linux-appimage.yml)
-tests/                 219 pruebas xUnit (LJ_NET=1 activa las que usan la tienda real de Steam)
+tests/                 265 pruebas xUnit (LJ_NET=1 activa las que usan la tienda real de Steam)
 tools/                 pruebas de punta a punta con UI Automation, capturas, icono y sprite
 ```
 

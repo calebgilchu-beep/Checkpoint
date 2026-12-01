@@ -1,5 +1,6 @@
 using System.Text;
 using ListaJuegos.Core.Cli;
+using ListaJuegos.Core.Update;
 
 namespace ListaJuegos.App;
 
@@ -11,6 +12,7 @@ public static class Program
     {
         var o = CliParser.Parse(args);
         if (o.IsCli) return RunConsole(o);
+        UpdateService.WaitForPreviousInstance();
 
         var file = args.FirstOrDefault(File.Exists);
         try
@@ -41,6 +43,7 @@ public static class Program
             DefaultFile = s.Recent.FirstOrDefault(File.Exists),
             Backup = s.Backup,
             UpdateDate = s.UpdateDate,
+            AppVersion = typeof(Program).Assembly.GetName().Version?.ToString(3),
             Today = DateTime.Now
         };
         return CliRunner.Run(o, ctx, output, error);

@@ -1,6 +1,6 @@
 namespace ListaJuegos.Core.Cli;
 
-public enum CliCommand { None, Help, Add, Complete, Stats }
+public enum CliCommand { None, Help, Add, Complete, Stats, Export }
 
 /// <summary>Argumentos de la línea de comandos ya interpretados. <see cref="Error"/> lleva el mensaje si son incorrectos.</summary>
 public sealed record CliOptions
@@ -11,6 +11,10 @@ public sealed record CliOptions
     public string? Section { get; init; }
     public string? Saga { get; init; }
     public string? File { get; init; }
+    /// <summary>Contraseña del .checkpoint (--password o la variable CHECKPOINT_PASSWORD).</summary>
+    public string? Password { get; init; }
+    /// <summary>Destino de --export (.txt, .md o .checkpoint).</summary>
+    public string? ExportPath { get; init; }
     public bool Json { get; init; }
     public string? Error { get; init; }
 
@@ -25,7 +29,7 @@ public sealed record CliOptions
 /// </summary>
 public static class CliParser
 {
-    private static readonly string[] Valued = { "--add", "--complete", "--platform", "--section", "--saga", "--file" };
+    private static readonly string[] Valued = { "--add", "--complete", "--platform", "--section", "--saga", "--file", "--password", "--export" };
     private static readonly string[] Flags = { "--stats", "--json", "--help", "-h", "-?", "/?", "/h", "/help" };
 
     /// <summary>¿Parece una orden de consola? Solo si algún argumento es una opción («--…», «-h», «/?»).</summary>
@@ -71,9 +75,10 @@ public static class CliParser
         var commands = new List<CliCommand>();
         if (values.ContainsKey("--add")) commands.Add(CliCommand.Add);
         if (values.ContainsKey("--complete")) commands.Add(CliCommand.Complete);
+        if (values.ContainsKey("--export")) commands.Add(CliCommand.Export);
         if (flags.Contains("--stats")) commands.Add(CliCommand.Stats);
-        if (commands.Count == 0) return Fail("Falta la orden: --add, --complete, --stats o --help.");
-        if (commands.Count > 1) return Fail("Solo se puede dar una orden cada vez (--add, --complete o --stats).");
+        if (commands.Count == 0) return Fail("Falta la orden: --add, --complete, --stats, --export o --help.");
+        if (commands.Count > 1) return Fail("Solo se puede dar una orden cada vez (--add, --complete, --stats o --export).");
         var cmd = commands[0];
 
         // Una ruta suelta vale como --file (por ejemplo: Checkpoint.exe lista.txt --stats)
@@ -91,6 +96,7 @@ public static class CliParser
             return Fail("--add necesita --platform \"<plataforma>\".");
         if (flags.Contains("--json") && cmd != CliCommand.Stats) return Fail("--json solo se usa con --stats.");
         if (file is { Length: 0 }) return Fail("La ruta de --file está vacía.");
+        if (cmd == CliCommand.Export && string.IsNullOrWhiteSpace(values["--export"])) return Fail("La ruta de --export está vacía.");
 
         return new CliOptions
         {
@@ -100,6 +106,8 @@ public static class CliParser
             Section = NullIfEmpty(values.GetValueOrDefault("--section")),
             Saga = NullIfEmpty(values.GetValueOrDefault("--saga")),
             File = file,
+            Password = NullIfEmpty(values.GetValueOrDefault("--password")),
+            ExportPath = cmd == CliCommand.Export ? values["--export"] : null,
             Json = flags.Contains("--json")
         };
     }
@@ -113,11 +121,11 @@ public static class CliParser
 
     public const string Help =
         """
-        Checkpoint — lista de juegos en .txt o .md
+        Checkpoint — lista de juegos en .txt, .md o .checkpoint
 
         Uso:
           Checkpoint.exe                         Abre la ventana.
-          Checkpoint.exe "<lista.txt|.md>"       Abre esa lista en la ventana.
+          Checkpoint.exe "<lista.txt|.md>"       Abre esa lista en la ventana (también .checkpoint).
           Checkpoint.exe <orden> [opciones]      Trabaja en la consola, sin ventana.
 
         Órdenes:
@@ -129,11 +137,16 @@ public static class CliParser
               Vale el título exacto o una parte que solo coincida con un juego.
           --stats [--json]
               Juegos y horas por sección, total de horas y nota media. --json da JSON para scripts.
+          --export "<destino>"
+              Convierte la lista a otro formato según la extensión del destino: .txt, .md o .checkpoint.
           --help
               Esta ayuda.
 
         Opciones:
           --file "<ruta>"   Lista con la que trabajar. Si no se da, la última abierta en Checkpoint.
+          --password "<p>"  Contraseña del .checkpoint (también vale la variable de entorno CHECKPOINT_PASSWORD, que
+                            no queda en el historial de la consola). Con --export a .checkpoint desde un .txt o .md,
+                            protege el archivo nuevo con ella.
 
         Al guardar se respeta el formato del archivo (las líneas que no cambian quedan igual), se deja una copia .bak
         si está activada en Ajustes y se pone al día «(Actualizado el …)» si esa opción está activada.
@@ -145,5 +158,6 @@ public static class CliParser
           Checkpoint.exe --add "Hollow Knight: Silksong" --platform "Switch 2" --saga "Hollow Knight"
           Checkpoint.exe --complete "silksong"
           Checkpoint.exe --stats --json --file "D:\Listas\Juegos que me he pasado.txt"
+          Checkpoint.exe --export "D:\Listas\copia.checkpoint" --file "D:\Listas\Juegos que me he pasado.txt"
         """;
 }

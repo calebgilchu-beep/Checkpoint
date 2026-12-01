@@ -46,6 +46,20 @@ jobs:
           cp src/ListaJuegos.App/ui/mock/sample.txt /tmp/lista.txt
           "$A" --stats /tmp/lista.txt
           "$A" --stats --json /tmp/lista.txt | python3 -m json.tool > /dev/null
+          # Formato .checkpoint: convertir (cifrado con contraseña), leer, volver a .txt y comparar
+          "$A" --export /tmp/lista.checkpoint --password prueba1234 --file /tmp/lista.txt
+          "$A" --stats --json --password prueba1234 /tmp/lista.checkpoint | python3 -m json.tool > /dev/null
+          if "$A" --stats /tmp/lista.checkpoint; then echo "Debería pedir la contraseña"; exit 1; fi
+          "$A" --export /tmp/vuelta.txt --password prueba1234 --file /tmp/lista.checkpoint
+          cmp /tmp/lista.txt /tmp/vuelta.txt
+          # Instalador: sin descargar ni tocar paquetes, instala este AppImage en un HOME vacío y lo desinstala
+          bash -n packaging/linux/install-checkpoint.sh
+          H=$(mktemp -d)
+          HOME="$H" bash packaging/linux/install-checkpoint.sh --no-deps --yes --appimage "$A"
+          test -x "$H/.local/bin/Checkpoint"
+          test -f "$H/.local/share/applications/checkpoint.desktop"
+          HOME="$H" bash packaging/linux/install-checkpoint.sh --uninstall
+          test ! -e "$H/.local/bin/Checkpoint"
           # Ventana: arranca bajo Xvfb, se deja 15 s y se hace una captura.
           export HOME=$(mktemp -d)
           xvfb-run -a -s "-screen 0 1440x900x24" bash -c '

@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using ListaJuegos.Core.Cli;
+using ListaJuegos.Core.Update;
 
 namespace ListaJuegos.App;
 
@@ -18,6 +19,9 @@ public static class Program
         var o = CliParser.Parse(args);
         if (!o.IsCli)
         {
+            // Tras una actualización la ventana nueva espera a que la anterior termine (si no, la instancia única le cedería el paso)
+            UpdateService.WaitForPreviousInstance();
+            UpdateService.CleanLeftovers();
             // Ya hay una ventana abierta: se le pasa la lista (o solo se trae al frente) y esta instancia termina.
             using var single = SingleInstance.Acquire();
             var file = args.FirstOrDefault(File.Exists);
@@ -42,6 +46,7 @@ public static class Program
                 DefaultFile = s.Recent.FirstOrDefault(File.Exists),
                 Backup = s.Backup,
                 UpdateDate = s.UpdateDate,
+                AppVersion = typeof(Program).Assembly.GetName().Version?.ToString(3),
                 Today = DateTime.Now
             };
             return CliRunner.Run(o, ctx, output, error);

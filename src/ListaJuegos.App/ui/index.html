@@ -45,6 +45,10 @@
           <div class="menu__list" id="saveAsMenu" role="menu" aria-label="Guardar como" hidden>
             <button role="menuitem" data-saveas="txt"><img class="brand" src="icons/text.svg" alt="">Guardar como texto (.txt)</button>
             <button role="menuitem" data-saveas="md"><img class="brand" src="icons/markdown.svg" alt="">Guardar como Markdown (.md)</button>
+            <button role="menuitem" data-saveas="checkpoint"><img class="brand" src="icons/checkpoint.svg" alt="">Guardar como Checkpoint (.checkpoint)</button>
+            <hr role="separator">
+            <button role="menuitem" data-ck="options">Opciones del archivo .checkpoint…</button>
+            <button role="menuitem" data-ck="history" hidden>Historial de versiones…</button>
           </div>
         </div>
       </div>
@@ -160,8 +164,15 @@
 <dialog id="dlgResume" aria-labelledby="resumeTitle" aria-describedby="resumeText"></dialog>
 <dialog id="dlgNext" class="wide" aria-labelledby="nextTitle" aria-describedby="nextLead"></dialog>
 <dialog id="dlgSgdb" class="wide" aria-labelledby="sgdbTitle" aria-describedby="sgdbLead"></dialog>
+<dialog id="dlgPwd" aria-labelledby="pwdTitle" aria-describedby="pwdLead"></dialog>
+<dialog id="dlgCk" class="wide" aria-labelledby="ckTitle" aria-describedby="ckLead"></dialog>
+<dialog id="dlgIcon" class="wide" aria-labelledby="icTitle"></dialog>
+<dialog id="dlgHist" aria-labelledby="histTitle" aria-describedby="histLead"></dialog>
+<dialog id="dlgUpdate" aria-labelledby="updTitle" aria-describedby="updLead"></dialog>
 
 <script src="i18n.js"></script>
+<script src="ckfile.js"></script>
+<script src="update.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
